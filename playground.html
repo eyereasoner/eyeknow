@@ -13,21 +13,22 @@
 <header><img src="assets/eye.png" width="56" height="56" alt=""><h1>eyeknow playground</h1></header>
 <main>
 <p>Ask for the answers, or for their proof. Then change something in the proof, and check it. Everything stays in your browser.</p>
+<div class="pick"><label for="example">Example</label><select id="example"></select></div>
 <div class="bar">
-  <label for="example">Example</label>
-  <select id="example"></select>
-  <button id="answers" class="main">Answers</button>
-  <button id="proof">Proof</button>
-  <button id="check" disabled>Check this proof</button>
-  <button id="stop" disabled>Stop</button>
+  <div class="actions">
+    <button id="answers" class="main">Answers</button>
+    <button id="proof">Proof</button>
+    <button id="check" disabled>Check</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <p id="status" role="status"></p>
 </div>
-<p id="status" role="status"></p>
 <div class="panes">
   <div>
-    <label class="grow">Facts and rules<textarea id="data" spellcheck="false" autocapitalize="off"></textarea></label>
-    <label>Question<textarea id="question" rows="6" spellcheck="false" autocapitalize="off" placeholder="Empty: write what the => rules conclude"></textarea></label>
+    <label class="grow">Facts and rules<textarea id="data" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea></label>
+    <label>Question<textarea id="question" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Empty: write what the => rules conclude"></textarea></label>
   </div>
-  <div><label class="grow">Result<textarea id="result" spellcheck="false" autocapitalize="off"></textarea></label></div>
+  <div><label class="grow">Result<textarea id="result" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea></label></div>
 </div>
 </main>
 <script type="module">
@@ -38,7 +39,7 @@ const EXAMPLES = {
   'access-control-policy': ['Access policy', true], dijkstra: ['Shortest paths', true], zebra: ['Five houses puzzle', true],
   peano: ['Factorial with Peano numbers', true], fibonacci: ['Large Fibonacci numbers', true],
 };
-const SHOWN = 500_000;                             // characters of a result that a text field can bear
+const SHOWN = 50_000;                              // characters of a result that a phone shows without delay
 const at = (id) => document.getElementById(id);
 const buttons = ['answers', 'proof', 'check'].map(at);
 let worker = null;
@@ -52,17 +53,36 @@ const busy = (on) => {
   at('stop').disabled = !on;
 };
 const count = (n, one, more = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : more}`;
+const put = (id, text) => { at(id).value = text; fit(at(id)); };
+// A browser without field-sizing gets the height of each field from here.
+const fit = (field) => {
+  if (CSS.supports('field-sizing', 'content')) return;
+  const { scrollX, scrollY } = window;
+  field.style.flex = 'none';
+  field.style.height = '0';
+  field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+  field.style.flex = '';
+  scrollTo(scrollX, scrollY);
+};
+// After a run that was asked for, the start of the result is in view.
+const reveal = () => {
+  const bar = document.querySelector('.bar'), label = at('result').parentElement;
+  const { top } = label.getBoundingClientRect();
+  if (top >= bar.offsetHeight && top < innerHeight / 2) return;
+  label.style.scrollMarginTop = `${bar.offsetHeight + 8}px`;
+  label.scrollIntoView();
+};
 const show = (text) => {
   whole = text.length > SHOWN ? text : null;
-  at('result').value = text.slice(0, SHOWN);
-  at('result').scrollTop = 0;
+  put('result', text.slice(0, SHOWN));
+  at('result').readOnly = whole !== null;          // a change to the start alone could not be checked
   return whole ? ` Only the start is shown: it has ${count(text.length, 'character')}.` : '';
 };
 
-function run(action) {
+function run(action, asked = false) {
   worker?.terminate();
   worker = new Worker('assets/worker.js', { type: 'module' });
-  worker.onmessage = ({ data }) => { finish(); done(action, data); };
+  worker.onmessage = ({ data }) => { finish(); if (done(action, data) && asked) reveal(); };
   worker.onerror = (event) => { finish(); say(`This browser cannot run eyeknow: ${event.message ?? 'no module workers'}`, 'bad'); };
   busy(true);
   say('Working…');
@@ -72,6 +92,7 @@ function run(action) {
 }
 function finish() { worker?.terminate(); worker = null; busy(false); }
 
+// Whether there is a new result to look at.
 function done(action, { error, text, stats, answers, contradiction, steps, searches, trusted }) {
   if (error) { say(`${error[0].toUpperCase()}${error.slice(1)}.`, 'bad'); if (action !== 'check') forget(); return; }
   if (contradiction) { forget(); say(`The facts contradict a rule that concludes false: ${contradiction}`, 'bad'); return; }
@@ -84,8 +105,9 @@ function done(action, { error, text, stats, answers, contradiction, steps, searc
   at('check').disabled = !hasProof;
   const rest = show(text);
   say(`${count(answers.length, 'answer')} in ${stats.search + stats.check} ms, with a checked proof of ${count(stats.steps, 'step')}.${rest}`, 'good');
+  return true;
 }
-function forget() { hasProof = false; whole = null; at('result').value = ''; at('check').disabled = true; }
+function forget() { hasProof = false; show(''); at('check').disabled = true; }
 
 async function load(name) {
   const read = async (file) => {
@@ -96,8 +118,8 @@ async function load(name) {
   try {
     const [data, question] = await Promise.all([read(`${name}.n3`), EXAMPLES[name][1] ? read(`${name}.query.n3`) : '']);
     if (at('example').value !== name) return;      // another one was chosen meanwhile
-    at('data').value = data;
-    at('question').value = question;
+    put('data', data);
+    put('question', question);
     history.replaceState(null, '', `#${name}`);
     run('answers');
   } catch (error) { say(`${error.message}`, 'bad'); }
@@ -105,10 +127,12 @@ async function load(name) {
 
 for (const [name, [title]] of Object.entries(EXAMPLES)) at('example').add(new Option(title, name));
 at('example').onchange = () => { forget(); load(at('example').value); };
-for (const action of ['answers', 'proof', 'check']) at(action).onclick = () => run(action);
+for (const action of ['answers', 'proof', 'check']) at(action).onclick = () => run(action, true);
 at('stop').onclick = () => { finish(); say('Stopped.'); };
-at('result').oninput = () => { whole = null; };
-for (const id of ['data', 'question']) at(id).onkeydown = (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !at('answers').disabled) { event.preventDefault(); run('answers'); } };
+for (const id of ['data', 'question', 'result']) at(id).oninput = () => fit(at(id));
+let width = innerWidth;
+onresize = () => { if (innerWidth !== width) { width = innerWidth; document.querySelectorAll('textarea').forEach(fit); } };
+for (const id of ['data', 'question']) at(id).onkeydown = (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !at('answers').disabled) { event.preventDefault(); run('answers', true); } };
 const asked = location.hash.slice(1);
 at('example').value = Object.hasOwn(EXAMPLES, asked) ? asked : 'meal';
 load(at('example').value);

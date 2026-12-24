@@ -97,14 +97,37 @@ test('the playground answers, proves, checks and refuses', { skip, timeout: 6000
     await click('check');
     await status(/^The proof checks, /);
 
-    for (const [name, width, height] of [['wide', 1280, 900], ['phone', 390, 800]]) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: name === 'phone' });
-      assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'), `${name} scrolls sideways`);
-      if (!process.env.SCREENSHOTS) continue;
-      await run('{ const field = document.getElementById("example"); field.value = "meal"; field.dispatchEvent(new Event("change")); }');
-      await status(/^2 answers in /);
-      if (name === 'wide') { await click('proof'); await status(/^2 answers in /); await click('check'); await status(/checks/); }
-      writeFileSync(join(process.env.SCREENSHOTS, `${name}.png`), Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
+    // On every screen the fields show all their text, and only the page
+    // scrolls; also where the browser cannot size a field by its text.
+    const fits = 'document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("textarea")].every((field) => field.scrollHeight <= field.clientHeight && field.scrollWidth <= field.clientWidth)';
+    for (const old of [false, true]) {
+      if (old) await send('Page.addScriptToEvaluateOnNewDocument', { source: 'CSS.supports = () => false' });
+      for (const [name, width, height] of [['wide', 1280, 900], ['phone', 390, 800], ['small', 320, 568], ['landscape', 844, 390]]) {
+        const mobile = name !== 'wide', where = `${name}${old ? ', without field-sizing' : ''}`;
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+        await send('Emulation.setTouchEmulationEnabled', { enabled: mobile });
+        await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/playground.html?${name}${old}` });
+        await status(/^2 answers in /);
+        assert.ok(await run(fits), `${where}: a field or the page is cut off`);
+        const shot = async (part) => { if (process.env.SCREENSHOTS && !old) writeFileSync(join(process.env.SCREENSHOTS, `${name}-${part}.png`), Buffer.from((await send('Page.captureScreenshot')).data, 'base64')); };
+        await shot('start');
+        await click('proof');
+        await status(/^2 answers in /);
+        assert.ok(await run(fits), `${where}: the proof is cut off`);
+        const [bar, top] = JSON.parse(await run('JSON.stringify([document.querySelector(".bar").getBoundingClientRect().bottom, document.getElementById("result").getBoundingClientRect().top])'));
+        assert.ok(top >= bar && top < height, `${where}: the proof is not in view`);
+        await run('scrollTo(0, document.documentElement.scrollHeight)');
+        assert.ok(await run('document.querySelector(".bar").getBoundingClientRect().top >= 0'), `${where}: the buttons are out of view`);
+        await click('check');
+        await status(/^The proof checks, /);
+        if (mobile) {
+          assert.ok(await run('[...document.querySelectorAll("textarea")].every((field) => parseFloat(getComputedStyle(field).fontSize) >= 16)'), `${where}: a phone would zoom in`);
+          assert.ok(await run('[...document.querySelectorAll("button, select")].every((item) => item.offsetHeight >= 44 && item.scrollWidth <= item.clientWidth + 1)'), `${where}: a button is too small`);
+        }
+        await shot('end');
+        await put('data', '# line\n'.repeat(200));
+        assert.ok(await run(fits), `${where}: typed text is cut off`);
+      }
     }
     assert.deepEqual(problems, []);
   } finally {

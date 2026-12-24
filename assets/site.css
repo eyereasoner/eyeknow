@@ -15,22 +15,36 @@ table { display: block; overflow-x: auto; border-collapse: collapse; }
 th, td { padding: 6px 13px; border: 1px solid #d1d9e0; }
 nav [aria-current] { text-decoration-thickness: 3px; }
 :focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
-/* The playground */
+/* The playground: the fields grow with their text, so only the page scrolls,
+   and the buttons and the message stay in view. */
 .wide { max-width: 1240px; }
 .wide header { margin-bottom: 16px; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
-.panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.panes > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pick { display: flex; align-items: center; gap: 10px; }
+.pick select { flex: 0 1 320px; min-width: 0; }
+.bar { position: sticky; top: 0; z-index: 1; margin: 6px 0 10px; padding: 10px 0; background: #fff; border-bottom: 1px solid #d1d9e0; }
+.actions { display: flex; gap: 10px; }
+.panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.panes > div { display: flex; flex-direction: column; gap: 12px; }
 .panes label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; }
-.panes .grow { flex: 1; }
-textarea { width: 100%; padding: 10px 12px; border: 1px solid #8c959f; border-radius: 6px; color: inherit; background: #f6f8fa; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; resize: vertical; tab-size: 4; }
-#data { flex: 1; min-height: 340px; }
-#result { flex: 1; min-height: 340px; }
-button, select { min-height: 40px; padding: 6px 14px; border: 1px solid #8c959f; border-radius: 6px; color: inherit; background: #fff; font: inherit; font-size: 15px; }
-button { font-weight: 600; cursor: pointer; }
+.panes .grow { flex: 1 0 auto; }
+textarea { width: 100%; min-height: 120px; padding: 10px 12px; border: 1px solid #8c959f; border-radius: 6px; color: inherit; background: #f6f8fa; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; resize: none; overflow: hidden; overflow-wrap: anywhere; field-sizing: content; }
+.grow textarea { flex: 1 0 auto; }
+button, select { min-height: 44px; padding: 6px 16px; border: 1px solid #8c959f; border-radius: 6px; color: inherit; background: #fff; font: inherit; }
+button { font-weight: 600; cursor: pointer; touch-action: manipulation; }
 button.main { border-color: #0969da; color: #fff; background: #0969da; }
 button:disabled { opacity: .5; cursor: default; }
-#status { min-height: 1.6em; margin: 0; font-weight: 600; white-space: pre-wrap; }
+#status { min-height: 1.6em; margin: 8px 0 0; font-weight: 600; line-height: 1.4; white-space: pre-wrap; }
 #status.good { color: #116329; }
 #status.bad { color: #b42318; }
-@media (max-width: 760px) { .panes { grid-template-columns: 1fr; } #data, #result { min-height: 240px; } }
+/* A phone zooms in on a field with smaller text than this. */
+@media (max-width: 760px), (pointer: coarse) { textarea { font-size: 16px; line-height: 1.4; } }
+@media (max-width: 760px) {
+  .wide { padding: 14px 14px 40px; }
+  .wide header { margin: 10px 0; }
+  .wide header img { width: 40px; height: 40px; }
+  .wide h1 { font-size: 24px; }
+  .pick select { flex: 1; }
+  .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .actions button { padding: 6px 4px; }
+  .panes { grid-template-columns: minmax(0, 1fr); }
+}

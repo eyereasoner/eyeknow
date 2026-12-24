@@ -1,0 +1,13 @@
+{
+  "name": "eyeknow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small Notation3 reasoner: one kind of rule, one engine, and a checked proof behind every answer.",
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "eyeknow": "eyeknow.js" },
+  "scripts": { "test": "node --test test/test.js" },
+  "engines": { "node": ">=20" },
+  "author": "Jos De Roo",
+  "license": "MIT"
+}

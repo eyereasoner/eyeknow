@@ -1,0 +1,4 @@
+@prefix : <http://example.org/meal#>.
+
+:risotto :suits :Kim.
+:lasagne :suits :Sam.

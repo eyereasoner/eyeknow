@@ -1,0 +1,27 @@
+# Which dishes can each guest eat?
+# A dish has everything that its ingredients have, however deep. A dish suits
+# a guest when nothing the guest is allergic to is known to be in it.
+
+@prefix log: <http://www.w3.org/2000/10/swap/log#>.
+@prefix : <http://example.org/meal#>.
+
+:lasagne a :Dish; :madeWith :pasta, :pesto.
+:risotto a :Dish; :madeWith :rice, :mushrooms.
+:pesto :madeWith :basil, :cashews.
+:pasta :madeWith :wheat.
+:cashews a :Nut.
+
+:Kim :allergicTo :Nut.
+:Sam :allergicTo :Mushroom.
+:mushrooms a :Mushroom.
+
+# What something contains.
+
+{ ?x :madeWith ?y } => { ?x :contains ?y }.
+{ ?x :contains ?y. ?y :contains ?z } => { ?x :contains ?z }.
+
+# What a guest must not eat, and what is left.
+
+{ ?guest :allergicTo ?kind. ?dish :contains ?x. ?x a ?kind } => { ?dish :unsafeFor ?guest }.
+
+{ ?guest :allergicTo ?kind. ?dish a :Dish. ?all log:notIncludes { ?dish :unsafeFor ?guest } } => { ?dish :suits ?guest }.

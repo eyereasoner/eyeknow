@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { Knowledge, check, know, parse } from '../src/index.js';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Knowledge, check, know, parse, verify } from '../src/index.js';
 import { keyOf } from '../src/terms.js';
 
 const path = (name) => new URL(`../examples/${name}`, import.meta.url);
@@ -11,6 +15,7 @@ const statements = (n3) => parse(n3).triples.map((item) => keyOf(item)).sort();
 const documents = (name, change = (n3) => n3) => [{ text: change(text(`${name}.n3`)), name }, ...(existsSync(path(`${name}.query.n3`)) ? [{ text: text(`${name}.query.n3`), asking: true }] : [])];
 // The answers to { question } => { question }, or without one what is new.
 const answers = (n3, question = null, options = {}) => know([{ text: P + n3 }, ...(question ? [{ text: `${P}{${question}} => {${question}}.`, asking: true }] : [])], options).answers.map((line) => line.trim()).sort();
+const scale = Number(process.env.EYEKNOW_SCALE ?? 1);              // more forged proofs
 const uses = (term, index) => (term.kind === 'slot' ? term.index === index : (term.items ?? []).some((item) => uses(item, index)));
 const names = readdirSync(path('')).filter((name) => name.endsWith('.answer.n3')).map((name) => name.replace('.answer.n3', ''));
 assert.equal(names.length, 11);
@@ -66,6 +71,73 @@ test('changing a value, a rule or a premise of a proof makes it fail', () => {
     check(nodes, knowledge);
   }
   assert.ok(count > 200, `${count} changes`);
+});
+
+const saved = (name, change) => { const all = documents(name, change); return [know(all, { proof: true }).text, all]; };
+test('a saved proof can be read back and checked, also with nodes, concluded rules and quoted formulas', () => {
+  const programs = [...names.map((name) => documents(name)), ...[
+    [':a a :P; :q [ :r _:u ]. _:u :s 1. {?x a :P} => {?x :parent _:y. _:y :of ?x}. {?y :of ?x} => {?y :has _:z}.', '?x ?p ?y. ?y ?q ?z'],
+    [':m a :Cat. :c a :Dog. {?x a :Cat} => {{?y a :Dog} => {?y :fears ?x, _:n}}.', '?x :fears ?y'],
+    [':e :says {{?x a :Glitter} => {?x a :Gold, ?k}. :e :is :wise}. {:e :says ?all} => ?all. :s a :Glitter.', '?x a :Gold. ?y :is ?z'],
+    ['{:r :s :t. :d :e _:f} :p :o. {{?x :e ?y. ?z :s ?w} :p ?o} => {{?x :e ?y} :q ?z}.', '?f :q ?z'],
+    ['{:it :is :raining} => {:ground :is :wet}. {:ground :is :wet} => false. {?p => ?c. ?c => false} => {?p => false}.', '?p => false'],
+    ['{(1 3) math:quotient ?z. (?z 3.0) math:product ?y. (:a) log:skolem ?s} => {?s :is ?z, ?y, "a\\"b\\n"@en}.', '?x :is ?y'],
+    [':a :p 1, 2; :name "A". {(?v {?x :p ?v} ?l) log:collectAllIn ?s. ?s2 log:notIncludes {?x :r ?w}. ?x :name ?n. {?x :name ?n} log:callWithOptional {?x :r ?k}} => {?x :all ?l}.', '?x :all ?y'],
+  ].map(([data, question]) => [{ text: P + data }, { text: `${P}{${question}} => {${question}}.`, asking: true }])];
+  for (const all of programs) {
+    const { answers: expected } = know(all);
+    assert.ok(expected.length);
+    assert.deepEqual(verify(know(all, { proof: true }).text, all).answers, expected);
+  }
+});
+
+test('a forged proof proves nothing that does not follow', () => {
+  let seed = 11, refused = 0, tried = 0;
+  const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const derived = [{ text: `${P}:m a :Cat. :c a :Dog. :k a :Cow. {?x a :Cat} => {{?y a :Dog} => {?y :fears ?x, _:n}}. {?x a :Cow} => {?x :gives 1.5}.` }, { text: `${P}{?x ?p ?y} => {?x ?p ?y}.`, asking: true }];
+  for (const all of [...['path', 'socrates', 'witch', 'zebra', 'peano'].map((name) => documents(name)), derived]) {
+    const proof = know(all, { proof: true }).text, tokens = proof.split(/(\s+|(?<=[({])|(?=[)}])|(?=\.\s))/);
+    const places = tokens.flatMap((token, i) => (/\S/.test(token) ? [i] : [])), same = (line) => line.replace(/_:b\d+/g, '_:b'), truth = new Set(know(all).answers.map(same));
+    const start = performance.now();
+    for (let i = 0; i < 1500 * scale && performance.now() - start < 1500 * scale; i++) {
+      const forged = [...tokens], a = places[random(places.length)], b = places[random(places.length)];
+      if (random(4) === 0) forged[a] = '';
+      else if (random(2)) forged[a] = tokens[b];
+      else [forged[a], forged[b]] = [tokens[b], tokens[a]];
+      const text = forged.join('');
+      if (text === proof) continue;
+      tried++;
+      let found = [];
+      try { found = verify(text, all).answers; } catch (error) { assert.ok(!(error instanceof TypeError), `${error.stack}`); refused++; }
+      for (const line of found) assert.ok(truth.has(same(line)), `${line} from\n${forged.slice(a - 9, a + 9).join('')}`);
+    }
+  }
+  assert.ok(refused > tried * 0.5, `${refused} of ${tried}`);
+});
+
+test('the command writes a proof and checks it, whole, through a pipe', () => {
+  const at = mkdtempSync(join(tmpdir(), 'eyeknow-')), run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('../eyeknow.js', import.meta.url)), ...args], { encoding: 'utf8', maxBuffer: 1e9 });
+  try {
+    const data = join(at, 'data.n3'), proof = join(at, 'proof.n3'), count = 5000;
+    writeFileSync(data, `${P}${Array.from({ length: count }, (_, i) => `:n${i} a :A.`).join('\n')}\n{?x a :A} => {?x a :B}.`);
+    writeFileSync(proof, run('--proof', data).stdout);
+    const good = run('--check', proof, data);
+    assert.equal(good.status, 0, good.stderr);
+    assert.match(good.stdout, /^# The proof checks, in 10000 steps\./);
+    assert.equal(good.stdout.match(/ a :B\.\n/g).length, count);
+    writeFileSync(data, readFileSync(data, 'utf8').replace(':n7 a :A.', ''));
+    const bad = run('--check', proof, data);
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, '');
+    assert.match(bad.stderr, /^eyeknow: the proof does not check: the fact of .* is not given\n$/);
+  } finally { rmSync(at, { recursive: true }); }
+});
+
+test('a proof is about the facts and the question it is checked against', () => {
+  const [proof, all] = saved('socrates');
+  assert.throws(() => verify(proof, documents('socrates', (n3) => n3.replace(':Socrates a :Human', ':Plato a :Human'))), /the fact of .* is not given/);
+  assert.throws(() => verify(proof, documents('socrates', (n3) => n3.replace(/\{\s*\?A/, '{ ?S :is :known. ?A'))), /does not check/);
+  assert.throws(() => verify(proof, [all[0], { text: `${P}{?x :is ?y} => {?x :is ?y}.`, asking: true }]), /does not check/);
 });
 
 test('=> and <= are one kind of rule, and rules that need each other finish', () => {

@@ -18,9 +18,8 @@ let documents = 0;
 // The triples of a document, with { kind: 'named', name } for its variables,
 // and its prefixes. A blank node inside { } is a variable there, named after
 // it and the braces it is in.
-export function parse(text, { base = '', source = base } = {}) {
+export function parse(text, { base = '', source = base, document = `${++documents}` } = {}) {
   const prefixes = new Map();
-  const document = ++documents;
   let at = 0, kind, value, blanks = 0, scopes = 0, scope = null, triples = [];
   const position = () => { const before = text.slice(0, at - (value?.length ?? 0)).split('\n'); return `${source}:${before.length}:${before.at(-1).length + 1}`; };
   const fail = (message) => { throw new Error(`${position()}: ${message}`); };
@@ -163,7 +162,10 @@ const LOCAL = /^(?:[\p{L}\p{N}_](?:[\p{L}\p{N}_.-]*[\p{L}\p{N}_-])?)?$/u;
 const quoted = (text) => JSON.stringify(text).replace(/[\u007f-\u009f]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 // A writer with these prefixes; header() declares those it used.
-export function writer(prefixes) {
+//
+// In a proof, nodes is a map that gets the blank nodes, which are written as
+// <#node0>: a label would mean another node inside each pair of braces.
+export function writer(prefixes, nodes = null) {
   const used = new Set(), labels = new Map(), names = new Map();
   const label = (map, term, start) => { if (!map.has(term)) map.set(term, `${start}${map.size}`); return map.get(term); };
   const short = (value) => {
@@ -171,15 +173,16 @@ export function writer(prefixes) {
     for (const [prefix, start] of prefixes) {
       if (value.startsWith(start) && LOCAL.test(value.slice(start.length)) && (best === null || start.length > best[1].length)) best = [prefix, start];
     }
-    if (best === null) return `<${value}>`;
+    if (best === null) return `<${value.replace(/[\x00-\x20<>"{}|^`\\]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)}>`;
     used.add(best[0]);
     return `${best[0]}:${value.slice(best[1].length)}`;
   };
   const write = (term) => {
     switch (term.kind) {
       case 'iri': return short(term.value);
-      case 'blank': case 'skolem': return label(labels, term, '_:b');
-      case 'var': case 'slot': return term.name?.match(/^[A-Za-z]\w*$/) ? `?${term.name}` : label(names, term, '?v');
+      case 'blank': case 'skolem': return nodes ? `<#${label(nodes, term, 'node')}>` : label(labels, term, '_:b');
+      case 'named': return `_:${term.name}`;
+      case 'var': case 'slot': return term.name?.match(/^(?!e_|v\d)[A-Za-z]\w*$/) ? `?${term.name}` : label(names, term, term.blank ? '?e_' : '?v');
       case 'list': return `(${term.items.map(write).join(' ')})`;
       case 'formula': return `{${term.items.map((item) => write(item)).join('. ')}}`;
       case 'triple': return `${write(term.items[0])} ${({ [`${NS.rdf}type`]: 'a', [`${NS.log}implies`]: '=>' })[term.items[1].value] ?? write(term.items[1])} ${write(term.items[2])}`;
@@ -189,7 +192,6 @@ export function writer(prefixes) {
         if (term.type === `${NS.xsd}integer` && /^[+-]?\d+$/.test(term.value)) return term.value;
         if (term.type === `${NS.xsd}decimal` && /^[+-]?\d*\.\d+$/.test(term.value)) return term.value;
         if (term.type === `${NS.xsd}double` && /^[+-]?\d+(\.\d+)?[eE][+-]?\d+$/.test(term.value)) return term.value;
-        if (term.type === `${NS.xsd}double` && /^[+-]?\d+(\.\d+)?$/.test(term.value)) return `${term.value}e0`;
         if (term.type === `${NS.xsd}boolean` && /^(true|false)$/.test(term.value)) return term.value;
         return `${quoted(term.value)}^^${short(term.type)}`;
     }

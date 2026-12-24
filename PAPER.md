@@ -13,7 +13,7 @@ Notation3, answers questions about them, and checks the proof of each answer
 before showing it. It follows three earlier reasoners, EYE, EyeProlog and
 eyemind, and asks what remains when only the ideas that proved essential are
 kept. The answer so far is one language, one kind of rule, one engine and one
-kind of proof, in about 1,300 lines of JavaScript. This paper explains
+kind of proof, in about 1,500 lines of JavaScript. This paper explains
 those four choices, follows one example from the facts to the checked answer,
 reports how eyeknow compares with its predecessors, and says what it cannot
 do.
@@ -211,15 +211,17 @@ the proof that `:lasagne :unsafeFor :Kim` are these two:
 ```n3
 <#6> r:gives {:lasagne :contains :cashews};
     r:rule {{?x :contains ?y. ?y :contains ?z} => {?x :contains ?z}};
+    r:with (:lasagne :pesto :cashews);
     r:evidence (<#3> <#5>).
 
 <#8> r:gives {:lasagne :unsafeFor :Kim};
     r:rule {{?guest :allergicTo ?kind. ?dish :contains ?x. ?x a ?kind} => {?dish :unsafeFor ?guest}};
+    r:with (:Kim :Nut :lasagne :cashews);
     r:evidence (<#1> <#6> <#7>).
 ```
 
-Each step says what it gives, by which rule, and on which earlier steps it
-rests. Following the evidence back leads to the facts, and each fact names the
+Each step says what it gives, by which rule, with which values for the rule's
+variables, and on which earlier steps it rests. Following the evidence back leads to the facts, and each fact names the
 file it came from. It is the explanation you would give at the table. The
 proof is Notation3 too, so it can be stored, sent and queried like other data.
 
@@ -227,7 +229,7 @@ proof is Notation3 too, so it can be stored, sent and queried like other data.
 
 A program that finds answers has to be clever, and clever programs have
 mistakes. So eyeknow does not take its own word. Before an answer is shown, a
-separate checker of fewer than eighty lines goes over its proof. It asks simple questions. Is
+separate checker goes over its proof, in about a hundred lines. It asks simple questions. Is
 this fact really among those given? Is this rule? Do the earlier steps give
 exactly what the rule requires? Is the sum right? Does any step rest on
 itself? If one of these fails, there is an error instead of an answer.
@@ -239,13 +241,20 @@ trust is then no longer the search, but a smaller part: the checker, together
 with the terms and the built-in relations, such as sums, that it shares with
 the engine.
 
-The tests put the checker to work by damaging proofs: they swap a fact, a
-rule, a value or a premise, and expect it to refuse each time.
+The proof can also be saved and checked later, by someone else, on another
+computer. That person needs the proof, the facts, the rules and the question.
+eyeknow then reads the steps back and goes over them in the same way, without
+searching for anything. If a fact has changed in the meantime, or somebody has
+tampered with a step, it says which step fails.
+
+The tests put the checker to work by damaging proofs. They swap, remove and
+replace words in saved proofs, thousands of times, and make sure that
+no damaged proof is ever accepted for an answer that does not follow.
 
 There is a limit to be aware of. The checker follows steps, and *nothing was found* is
 not a step. Where an answer rests on absence, or on a list being complete, it
-trusts that the engine's search was. eyeknow counts these places and reports
-them. eyemind goes further and checks such searches as well, with a much
+trusts that the engine's search was. For a saved proof, that means trusting whoever
+made it on those points. eyeknow counts these places and reports them. eyemind goes further and checks such searches as well, with a much
 larger checker. Whether that can be done in the style of eyeknow is an open
 question.
 
@@ -303,8 +312,8 @@ The limits of version 0.1.0 are plain:
 - Relations whose result depends on the order of rules, such as EYE's cut, are left
   out on purpose. They contradict the promise of Section 4. So are relations that
   change the facts during the reasoning.
-- A proof is checked when it is made. Reading a saved proof back, to check it
-  elsewhere, is not possible yet.
+- Checking a proof shows that its answers hold. It does not show that there are
+  no other answers.
 
 And there is a limit that no version will remove. A proof shows that an answer
 follows from the facts and the rules. It does not show that they are true. If

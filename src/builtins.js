@@ -221,7 +221,7 @@ function order(a, b) {
 }
 
 // ---- texts
-const textOf = (term) => (term.kind === 'literal' ? term.value : term.kind === 'iri' ? term.value : null);
+const textOf = (term) => (term.kind === 'literal' ? (term.type.endsWith('#double') ? term.value.replace(/e0$/, '') : term.value) : term.kind === 'iri' ? term.value : null);
 define(string, 'concatenation', (s) => {
   if (unknown(s) || (items(s) !== null && s.items.some((item) => unknown(deref(item))))) return null;
   const parts = items(s)?.map((item) => textOf(deref(item))) ?? [null];

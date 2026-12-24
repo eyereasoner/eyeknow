@@ -15,12 +15,16 @@ a question; it answers, and checks the proof of every answer before it shows it.
 
 ```sh
 node eyeknow.js data.n3 --query question.n3       # the answers
-node eyeknow.js data.n3 --query question.n3 --proof
+node eyeknow.js data.n3 --query question.n3 --proof > proof.n3
+node eyeknow.js data.n3 --query question.n3 --check proof.n3
 npm test
 ```
 
 A question is a rule, `{ :a :path ?x } => { :a :path ?x }.` Without one, eyeknow writes what the
 `=>` rules conclude. It needs Node 20 or later and nothing else.
+
+`--check` goes over a saved proof with the same data and question, and without searching. It writes
+the answers that the proof proves, or says what is wrong with it.
 
 ## Four ideas
 
@@ -37,9 +41,11 @@ A question is a rule, `{ :a :path ?x } => { :a :path ?x }.` Without one, eyeknow
 | --- | --- |
 | `src/n3.js` | reads and writes Notation3 |
 | `src/terms.js` | terms, unification, exact numbers |
-| `src/engine.js` | rules, tables of answers, negation, collecting |
+| `src/rules.js` | how rules become premises and conclusions |
+| `src/engine.js` | tables of answers, negation, collecting, concluded rules |
 | `src/builtins.js` | the `math:`, `list:`, `string:` and `log:` relations |
-| `src/check.js` | the proof checker, which does not use the engine |
+| `src/check.js` | the proof checker, which never searches |
+| `src/proof.js` | writes proofs and reads them back |
 
 - **Negation and collecting** (`log:notIncludes`, `log:collectAllIn`, `log:forAllIn`) look at
   everything that follows, in a search that is finished first. A rule that would depend on its own
@@ -61,8 +67,11 @@ A question is a rule, `{ :a :path ?x } => { :a :path ?x }.` Without one, eyeknow
   so they do not fit here.
 - A rule that is concluded because something is *not* known, and then changes that, is refused.
 - The checker repeats each step, but not a search: that something is *not* known, or that a
-  collected list is complete, rests on the engine. `--stats` counts these as `searches`. It checks
-  proofs as they are made; reading a saved proof back to check it is not supported yet.
+  collected list is complete, rests on the engine. `--stats` counts these as `searches`. So a
+  forged proof could leave out what a search found; `--check` says how many steps depend on that.
+- `--check` shows that the answers in a proof hold, not that there are no others.
+- Relative IRIs in a document depend on where the file is, so check a proof with the files in the
+  same place, or use full IRIs.
 
 ## Examples
 

@@ -4,7 +4,8 @@
 // list has everything) rests on complete searches, which this does not repeat.
 // It counts those steps, checks each answer the searches found, and draws the
 // conclusion from these answers again.
-import { blank, compound, deref, fill, keyOf, list, rename, resolve, triple, unifiers, unify } from './terms.js';
+import { RULE, keyOfRule, makeRule, straight, triplesOf } from './rules.js';
+import { FALSE, TRUE, blank, compound, deref, fill, keyOf, list, rename, resolve, triple, unifiers, unify } from './terms.js';
 import { BUILTINS, SEARCHES } from './builtins.js';
 
 // A term with its variables made constants, so that nothing can fill them in.
@@ -19,6 +20,14 @@ function instance(term, general) {
   let found = false;
   unifiers(() => unify(freeze(term), rename(general)), () => { found = true; });
   return found;
+}
+
+export function concludes(term, rule) {
+  if (term === FALSE) return rule.head === FALSE && rule.goals.length === 0;
+  return triplesOf(term).map(straight).some((item) => {
+    const [s, p, o] = item.items;
+    return keyOfRule(p === RULE ? makeRule(o, s) : makeRule(compound('formula', [item]), TRUE)) === keyOfRule(rule);
+  });
 }
 
 // The number of steps and of complete searches in a proof, or an error. The
@@ -58,12 +67,17 @@ export function check(nodes, knowledge) {
         if (!relation?.(s, o)?.some(([x, y]) => instance(triple(s, p, o), triple(x, p, y)))) fail('a built-in relation does not hold', node);
       }
     } else if (node.rule === undefined) {
-      if (!knowledge.known.has(node.term)) fail('a fact is not given', node);
+      const given = node.from ? triplesOf(node.from.term).some((item) => keyOf(straight(item)) === keyOf(node.term)) : knowledge.known.has(node.term);
+      if (!given) fail('a fact is not given', node);
       if (node.from) next.push(node.from);
     } else {
       const env = [...node.env], { rule } = node, seen = new Set();
       if (!knowledge.stated.has(rule)) fail('a rule is not given', node);
-      if (rule.from) next.push(rule.from);
+      if (rule.from) {
+        // A rule that a step concludes.
+        if (!concludes(rule.from.term, rule.whole ?? rule)) fail('a rule is not what its step concludes', node);
+        next.push(rule.from);
+      }
       for (let link = node.because; link !== null; link = link.before) {
         if (seen.has(link.index) || !instance(fill(rule.goals[link.index].term, env), link.node.term)) fail('a premise is not what its step gives', node);
         seen.add(link.index);

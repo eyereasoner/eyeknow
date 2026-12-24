@@ -76,7 +76,7 @@ export function rename(term, names = new Map()) {
 // A text that is the same for terms that differ only in their variables.
 export function keyOf(term, names = new Map()) {
   if (term.ground) return term.id;
-  if (term.kind === 'var') {
+  if (term.kind === 'var' || term.kind === 'slot') {
     if (!names.has(term)) names.set(term, `?${names.size}`);
     return names.get(term);
   }
@@ -200,7 +200,7 @@ export function numberOf(term) {
 export const isDouble = (number) => number.double !== undefined;
 export const toDouble = (number) => (isDouble(number) ? number.double : Number(`${number.units}e-${number.scale}`));
 export function numberTerm(number) {
-  if (isDouble(number)) return literal(String(number.double).replace('Infinity', 'INF'), `${XSD}double`);
+  if (isDouble(number)) return literal(String(number.double).replace('Infinity', 'INF').replace(/^[-\d.]+$/, '$&e0'), `${XSD}double`);
   let { units, scale } = number;
   while (scale > 0 && units % 10n === 0n) { units /= 10n; scale--; }
   if (scale === 0) return literal(String(units), `${XSD}integer`);

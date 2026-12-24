@@ -2,7 +2,7 @@
 
 ```text
 Title:      To Know, and to Show Why: A White Paper on eyeknow
-Version:    eyeknow 0.1.0
+Version:    eyeknow 0.1.1
 Author:     Jos De Roo (KNoWS, IDLab, Ghent University – imec)
 ```
 

@@ -1,6 +1,6 @@
 {
   "name": "eyeknow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A small Notation3 reasoner: one kind of rule, one engine, and a checked proof behind every answer.",
   "keywords": [
     "notation3",

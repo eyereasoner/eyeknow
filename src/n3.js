@@ -182,13 +182,14 @@ export function writer(prefixes) {
       case 'var': case 'slot': return term.name?.match(/^[A-Za-z]\w*$/) ? `?${term.name}` : label(names, term, '?v');
       case 'list': return `(${term.items.map(write).join(' ')})`;
       case 'formula': return `{${term.items.map((item) => write(item)).join('. ')}}`;
-      case 'triple': return `${write(term.items[0])} ${term.items[1].value === `${NS.rdf}type` ? 'a' : write(term.items[1])} ${write(term.items[2])}`;
+      case 'triple': return `${write(term.items[0])} ${({ [`${NS.rdf}type`]: 'a', [`${NS.log}implies`]: '=>' })[term.items[1].value] ?? write(term.items[1])} ${write(term.items[2])}`;
       default:
         if (term.lang) return `${quoted(term.value)}@${term.lang}`;
         if (term.type === `${NS.xsd}string`) return quoted(term.value);
         if (term.type === `${NS.xsd}integer` && /^[+-]?\d+$/.test(term.value)) return term.value;
         if (term.type === `${NS.xsd}decimal` && /^[+-]?\d*\.\d+$/.test(term.value)) return term.value;
         if (term.type === `${NS.xsd}double` && /^[+-]?\d+(\.\d+)?[eE][+-]?\d+$/.test(term.value)) return term.value;
+        if (term.type === `${NS.xsd}double` && /^[+-]?\d+(\.\d+)?$/.test(term.value)) return `${term.value}e0`;
         if (term.type === `${NS.xsd}boolean` && /^(true|false)$/.test(term.value)) return term.value;
         return `${quoted(term.value)}^^${short(term.type)}`;
     }

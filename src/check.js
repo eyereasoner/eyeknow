@@ -1,10 +1,11 @@
 // Checking a proof, without the engine: every step is its rule with the
 // variables filled in, and rests on steps that give its premises. What a
 // step says about all that follows (that something is not known, or that a
-// list has everything) rests on a complete search, which this does not repeat;
-// it counts those steps, and checks the answers they did find.
-import { blank, compound, fill, keyOf, list, mark, rename, undo, unify } from './terms.js';
-import { BUILTINS, SCOPED } from './builtins.js';
+// list has everything) rests on complete searches, which this does not repeat.
+// It counts those steps, checks each answer the searches found, and draws the
+// conclusion from these answers again.
+import { blank, compound, deref, fill, keyOf, list, rename, resolve, triple, unifiers, unify } from './terms.js';
+import { BUILTINS, SEARCHES } from './builtins.js';
 
 // A term with its variables made constants, so that nothing can fill them in.
 const fixed = new Map();
@@ -15,8 +16,8 @@ const freeze = (term) => {
 };
 // Whether a term is an instance of a more general one.
 function instance(term, general) {
-  const from = mark(), found = unify(freeze(term), rename(general));
-  undo(from);
+  let found = false;
+  unifiers(() => unify(freeze(term), rename(general)), () => { found = true; });
   return found;
 }
 
@@ -36,24 +37,33 @@ export function check(nodes, knowledge) {
     pending.push([node, true]);
     const next = [];
     if (node.builtin) {
-      const [s, p, o] = node.term.items.map(freeze);
-      if (SCOPED.has(p)) {
+      const p = node.term.items[1], relation = BUILTINS.get(p);
+      if (SEARCHES.has(p)) {
         searches++;
-        next.push(...node.supports);
-        // What was searched for: the formula of each answer found.
-        const [subject, , object] = node.term.items, two = p.value.endsWith('AllIn') && !p.value.endsWith('collectAllIn');
-        const sought = p.value.endsWith('collectAllIn') ? subject.items[1] : two ? subject.items[0] : object;
-        node.supports.forEach((item, i) => {
-          const general = two && i % 2 ? node.supports[i - 1].term.items[1] : sought;
-          if (item.term.kind !== 'list' || !instance(item.term.items[0], general)) fail('a search has an answer to another question', node);
+        const [s, , o] = node.goal.items.map(deref);
+        const pairs = relation(s, o, (formula, template) => {
+          const key = keyOf(list([formula, template]));
+          const search = node.searches.find((item) => item.key === key) ?? fail('a search is missing', node);
+          for (const item of search.found) {
+            if (!item.rule || !instance(item.term, list([formula, template]))) fail('a search has an answer to another question', node);
+            next.push(item);
+          }
+          return search.found;
         });
-        if (p.value.endsWith('collectAllIn') && keyOf(node.term.items[0].items[2]) !== keyOf(list(node.supports.map((item) => item.term.items[1])))) fail('a collected list has other items than its answers', node);
-      } else if (!BUILTINS.get(p)?.(s, o)?.some(([x, y]) => instance(s, x) && instance(o, y))) fail('a built-in relation does not hold', node);
+        let holds = false;
+        for (const [a, b] of pairs ?? []) unifiers(() => unify(a, b), () => { holds ||= keyOf(resolve(node.goal)) === keyOf(node.term); });
+        if (!holds || node.goal.items[1] !== p) fail('the searches give something else', node);
+      } else {
+        const [s, , o] = node.term.items.map(freeze);
+        if (!relation?.(s, o)?.some(([x, y]) => instance(triple(s, p, o), triple(x, p, y)))) fail('a built-in relation does not hold', node);
+      }
     } else if (node.rule === undefined) {
       if (!knowledge.known.has(node.term)) fail('a fact is not given', node);
+      if (node.from) next.push(node.from);
     } else {
       const env = [...node.env], { rule } = node, seen = new Set();
       if (!knowledge.stated.has(rule)) fail('a rule is not given', node);
+      if (rule.from) next.push(rule.from);
       for (let link = node.because; link !== null; link = link.before) {
         if (seen.has(link.index) || !instance(fill(rule.goals[link.index].term, env), link.node.term)) fail('a premise is not what its step gives', node);
         seen.add(link.index);

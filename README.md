@@ -46,14 +46,20 @@ A question is a rule, `{ :a :path ?x } => { :a :path ?x }.` Without one, eyeknow
   negation is refused.
 - **A blank node in a conclusion** is a new node, the same one for the same values of the
   variables in that conclusion. Rules that keep inventing nodes never end; `--limit` stops them.
+- **Rules that conclude rules** are applied first, until they give no new rules. Rules are also
+  data: a premise `{ ?p => ?c }` asks for them.
+- **Quoted formulas** are equal when they have the same triples, in any order.
+- **Repeating changes nothing**: a fact or rule that is written twice counts once.
 - **Numbers**: integers and decimals are exact, of any size.
 
 ## Limits
 
-- Not supported yet: rules that conclude rules, quoted `log:implies` in a premise, variables
-  declared with `@forAll` and `@forSome`, and the built-ins that are not in `src/builtins.js`. Using
-  one is an error, not a missing answer. `log:callWithCut` depends on the order of rules, so it does not fit here.
-- Two quoted formulas are the same when their triples are in the same order.
+- Not supported yet: variables declared with `@forAll` and `@forSome`, annotations `{| |}`, reading
+  documents with `log:semantics`, and the other built-ins that are not in `src/builtins.js`. Using
+  one is an error, not a missing answer.
+- `log:callWithCut` depends on the order of rules, and `log:becomes` changes facts while reasoning,
+  so they do not fit here.
+- A rule that is concluded because something is *not* known, and then changes that, is refused.
 - The checker repeats each step, but not a search: that something is *not* known, or that a
   collected list is complete, rests on the engine. `--stats` counts these as `searches`. It checks
   proofs as they are made; reading a saved proof back to check it is not supported yet.

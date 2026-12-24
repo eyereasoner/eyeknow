@@ -55,7 +55,7 @@ test('changing a value, a rule or a premise of a proof makes it fail', () => {
       count++;
     };
     for (const node of order.filter((item, i) => i % Math.ceil(order.length / 20) === 0)) {
-      if (node.builtin) { if (!node.supports) refused(node, 'term', { ...other }); continue; }
+      if (node.builtin) { refused(node, 'term', { ...other }); continue; }
       refused(node, 'term', other);
       if (!node.rule) continue;
       const used = node.env.findIndex((value, i) => value && [node.rule.head, ...node.rule.goals.map((goal) => goal.term)].some((term) => uses(term, i)));
@@ -94,7 +94,7 @@ test('a blank node in a conclusion is one new node for the same values', () => {
 test('arithmetic is exact, and waits for its values', () => {
   const value = (premise) => answers(`{${premise}} => {:x :is ?z}.`)[0]?.slice(7, -1);
   assert.equal(value('(0.1 0.2) math:sum ?z'), '0.3');
-  assert.equal(value('(1 3) math:quotient ?z'), '"0.3333333333333333"^^xsd:double');
+  assert.equal(value('(1 3) math:quotient ?z'), '0.3333333333333333e0');
   assert.equal(value('(1 8) math:quotient ?z'), '0.125');
   assert.equal(value('(2 200) math:exponentiation ?z'), String(2n ** 200n));
   assert.equal(value('(-7 3) math:remainder ?z'), '2');
@@ -105,11 +105,56 @@ test('arithmetic is exact, and waits for its values', () => {
 });
 
 test('what is not supported is an error, not an answer that is missing', () => {
-  assert.throws(() => answers('{(1 2) list:select ?x} => {:a :b ?x}.'), /list#select is not supported yet/);
+  assert.throws(() => answers('{(1 2) list:shuffle ?x} => {:a :b ?x}.'), /list#shuffle is not supported yet/);
   const date = (value) => `"${value}"^^xsd:dateTime`;
   assert.throws(() => answers(`{(${date('2026-01-02T00:00:00Z')} ${date('2026-01-01T00:00:00Z')}) math:difference ?x} => {:a :b ?x}.`), /arithmetic on dateTime values is not supported yet/);
   assert.deepEqual(answers(`{${date('2026-01-01T01:00:00+02:00')} math:lessThan ${date('2026-01-01T00:00:00Z')}} => {:a :b 1}.`), [':a :b 1.']);
   assert.deepEqual(answers(`{${date('2026-01-01T01:00:00Z')} math:lessThan ${date('2026-01-01T00:00:00Z')}} => {:a :b 1}.`), []);
+});
+
+test('a rule can conclude rules, also from data and from each other', () => {
+  assert.deepEqual(answers(':m a :Cat. :c a :Dog. {?x a :Cat} => {{?y a :Dog} => {?y :fears ?x}}.', '?a :fears ?b'), [':c :fears :m.']);
+  assert.deepEqual(answers(':part a :Transitive. :a :part :b. :b :part :c. {?p a :Transitive} => {{?x ?p ?y. ?y ?p ?z} => {?x ?p ?z}}.', ':a :part ?x'), [':a :part :b.', ':a :part :c.']);
+  assert.deepEqual(answers(':e :says {{?x a :Glitter} => {?x a :Gold}. :e :is :wise}. {:e :says ?all} => ?all. :s a :Glitter.', '?x a :Gold. ?y :is :wise'), [':e :is :wise.', ':s a :Gold.']);
+  // A concluded rule makes another one hold.
+  assert.deepEqual(answers(':x a :A. {?x a :A} => {{?y a :B} => {{?z a :C} => {?z :of ?x, ?y}}}. :y a :B. :z a :C.', ':z :of ?w'), [':z :of :x.', ':z :of :y.']);
+  // A blank node in it is a new node for each value of the concluded rule.
+  assert.equal(answers(':t :on true. :a a :P. :b a :P. {:t :on true} => {{?x a :P} => {?x :has _:n}}.', '?x :has ?n').length, 2);
+  // The proof rests on what concluded the rule.
+  const { text: proof } = know([{ text: `${P}:m a :Cat. :c a :Dog. {?x a :Cat} => {{?y a :Dog} => {?y :fears ?x}}.` }, { text: `${P}{?a :fears ?b} => {?a :fears ?b}.`, asking: true }], { proof: true });
+  assert.match(proof, /r:gives \{:m a :Cat\}/);
+  assert.throws(() => answers(':a a :A. {:a a :A. ?s log:notIncludes {:a a :B}} => {{:a a :A} => {:a a :B}}.', '?x a :B'), /concluded from what was not known|depends on whether/);
+  assert.throws(() => answers('{?x a :A} => {{:a a :B} => ?y}. :a a :A, :B.', '?x a :B'), /parts are not known/);
+  assert.throws(() => answers(':a :says 3. {:a :says ?x} => ?x.', '?x a :B'), /not a formula/);
+  assert.ok(know([{ text: `${P}:a :says false. {:a :says ?x} => ?x.` }]).contradiction);
+});
+
+test('rules are data: a premise can ask for them', () => {
+  assert.deepEqual(answers('{:it :is :raining} => {:ground :is :wet}. {:ground :is :wet} => false. {?p => ?c. ?c => false} => {?p => false}.', '?p => false').length, 2);
+  assert.deepEqual(answers('{:a :b ?x} <= {?x :c :d}. {{:a :b ?y} <= ?w} => {:body :is ?w}.', ':body :is ?w').length, 1);
+  const { contradiction } = know([{ text: `${P}{:it :is :raining} => {:ground :is :wet}. {:ground :is :wet} => false. {?p => ?c. ?c => false} => {?p => false}. :it :is :raining.` }]);
+  assert.ok(contradiction);
+});
+
+test('formulas are equal whatever the order of their triples', () => {
+  const data = '{:r :s :t. :d :e :f} :p :o.';
+  assert.deepEqual(answers(data, '{:d :e :f. :r :s :t} :p ?o').length, 1);
+  assert.deepEqual(answers(data, '{:d ?e :f. ?r :s :t. :d :e :f} :p ?o').length, 1);
+  assert.deepEqual(answers(`${data} {{?x :s ?y. ?x2 :e ?y2} :p :o} => {?x :and ?x2}.`), [':r :and :d.']);
+  assert.deepEqual(answers(data, '{:d ?e :f} :p ?o'), []);
+  assert.deepEqual(answers(data, '{:d :e :f. ?x :s :z} :p ?o'), []);
+  // Two ways to be equal are two answers.
+  assert.deepEqual(answers('{:a :n 1. :b :n 2} :p :o. {{?x :n ?i. ?y :n ?j} :p :o} => {?x :and ?y}.'), [':a :and :b.', ':b :and :a.']);
+});
+
+test('searches: calls, options, choices and maps', () => {
+  const data = ':a a :P; :name "A". :b a :P. ';
+  assert.deepEqual(answers(`${data}{?x a :P. ?s log:includes {?x :name ?n}} => {?x :is ?n}.`), [':a :is "A".']);
+  assert.deepEqual(answers(`${data}{{?x a :P} log:callWithOptional {?x :name ?n}. ({?x :name ?m} {?r log:equalTo "named"} {?r log:equalTo "unnamed"}) log:ifThenElseIn ?s} => {?x :is ?r}.`), [':a :is "named".', ':b :is "unnamed".']);
+  assert.deepEqual(answers('{((1 2 3) math:negation) list:map ?l} => {:x :is ?l}.'), [':x :is (-1 -2 -3).']);
+  // Two searches with the same variable inside do not wait for each other.
+  assert.deepEqual(answers(`${data}{(?x {?x a :P} ?l) log:collectAllIn ?s. (?x {?x :name ?n} ?m) log:collectAllIn ?s. (?l!list:length ?m!list:length) math:sum ?n2} => {:x :is ?n2}.`), [':x :is 3.']);
+  assert.deepEqual(answers('{((3 1 3 2) ">=") list:sort ?l. (?l 0) list:memberAt ?f. ?l list:select (2 ?r)} => {:x :is ?l, ?f, ?r}.'), [':x :is (3 3 1).', ':x :is (3 3 2 1).', ':x :is 3.']);
 });
 
 test('a contradiction stops, and errors say where they are', () => {
@@ -118,7 +163,6 @@ test('a contradiction stops, and errors say where they are', () => {
   assert.equal(written, '');
   assert.throws(() => know([{ text: ':a :b\n  %.', name: 'file.n3' }]), /^Error: file\.n3:1:1: the prefix : is not declared/);
   assert.throws(() => know([{ text: `${P}:a :b`, name: 'f' }]), /f:2:6: a term expected, not "the end"/);
-  assert.throws(() => answers('{:a :b :c} => {{:d :e :f} => {:g :h :i}}. :a :b :c.'), /not supported yet/);
 });
 
 test('Notation3 is read as written', () => {

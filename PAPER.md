@@ -13,7 +13,7 @@ Notation3, answers questions about them, and checks the proof of each answer
 before showing it. It follows three earlier reasoners, EYE, EyeProlog and
 eyemind, and asks what remains when only the ideas that proved essential are
 kept. The answer so far is one language, one kind of rule, one engine and one
-kind of proof, in about a thousand lines of JavaScript. This paper explains
+kind of proof, in about 1,300 lines of JavaScript. This paper explains
 those four choices, follows one example from the facts to the checked answer,
 reports how eyeknow compares with its predecessors, and says what it cannot
 do.
@@ -109,6 +109,18 @@ you ask whether it is true, not what the program will do with it. Kowalski
 described this separation in 1979 as *algorithm = logic + control* [8]. Here
 the author of the rules writes the logic, and the control is left to the
 engine.
+
+Rules can also be the subject of rules. *Whatever is transitive follows this
+rule* is itself a rule, one that concludes another:
+
+```n3
+{ ?p a :Transitive } => { { ?x ?p ?y. ?y ?p ?z } => { ?x ?p ?z } }.
+```
+
+eyeknow finds such concluded rules first, and then uses them like any other. A
+premise can ask for rules as well. This is how general knowledge about classes
+and relations can be written in the language itself, instead of being built
+into the program.
 
 ## 5. One engine
 
@@ -249,13 +261,13 @@ milliseconds, as the median of three runs on one laptop.
 
 | Example | EYE | eyemind | eyeknow |
 | --- | ---: | ---: | ---: |
-| Socrates | 74 | 205 | 68 |
-| Access policy | 93 | 271 | 73 |
-| Birds that fly, by default | 91 | 155 | 71 |
-| Shortest path | 119 | 236 | 102 |
-| Five houses puzzle | 92 | 312 | 151 |
-| Fibonacci | 107 | 6257 | 397 |
-| Path in both directions | 82 | stops | 65 |
+| Socrates | 67 | 139 | 66 |
+| Access policy | 77 | 154 | 69 |
+| Birds that fly, by default | 73 | 149 | 74 |
+| Shortest path | 85 | 228 | 106 |
+| Five houses puzzle | 83 | 312 | 158 |
+| Fibonacci | 103 | 6582 | 418 |
+| Path in both directions | 71 | stops | 62 |
 
 Most of these times are spent on starting the program, so small differences mean little. EYE is
 clearly faster on the puzzle and on Fibonacci. In the path example, a rule refers to
@@ -267,12 +279,14 @@ classes. eyeknow took 691 milliseconds, eyemind 1138 and EYE 1780. When EYE
 reads the data with its separate reader for Turtle, it needs only 376, and is
 the fastest of the three.
 
-In all, 73 of EYE's cases could be compared automatically, some of the ten
-among them. On 25 the answers are the same. On 45 eyeknow stops with a message, mostly because
-a case uses something it does not have. On three the answers differ: once
-only in the labels of nameless things, once because EYE leaves out two
-products of very large numbers that eyeknow computes correctly, and once because
-eyeknow lacks a feature described below. That leaves much to do, but it also shows where.
+In all, 82 of EYE's cases could be compared automatically, some of the ten
+among them. On 49 the answers are the same. On 30 eyeknow stops with a message:
+most of these use a relation or notation it does not have. Three differ,
+and none of them because eyeknow misses an answer. In one, only the
+notation of a number differs. In another, EYE leaves out two products of very
+large numbers that eyeknow computes correctly. In the third, a rule is
+written twice: EYE counts it twice, while for eyeknow repeating
+something adds nothing.
 
 One principle came out of this comparison. At first, a relation that eyeknow did not know
 simply never held, and answers silently went missing. Now it is an error. A
@@ -283,12 +297,12 @@ reasoner may say that it cannot do something. It should not let that look like a
 
 The limits of version 0.1.0 are plain:
 
-- A rule cannot conclude another rule yet, and a rule cannot be asked about as data.
-- Many built-in relations of EYE are missing. Using one is an error.
-- Two quoted groups of sentences count as equal only when the sentences come
-  in the same order. In Notation3 the order should not matter [6].
+- Some built-in relations of EYE are missing, such as reading another document
+  while reasoning. Using one is an error.
+- Some notation is not read yet, such as annotations on a sentence.
 - Relations whose result depends on the order of rules, such as EYE's cut, are left
-  out on purpose. They contradict the promise of Section 4.
+  out on purpose. They contradict the promise of Section 4. So are relations that
+  change the facts during the reasoning.
 - A proof is checked when it is made. Reading a saved proof back, to check it
   elsewhere, is not possible yet.
 
@@ -303,7 +317,7 @@ rule it used.
 It would be easy to see the size of eyeknow as a lack of ambition. It is
 meant as the opposite.
 
-A program of a thousand lines can be read in an afternoon. A student can learn from it
+A program of this size can be read in an afternoon. A student can learn from it
 how reasoning works, change it, and see what happens. Someone who depends on its
 answers can find out what they depend on. It runs wherever JavaScript does
 and brings no other software with it.

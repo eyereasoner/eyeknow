@@ -19,6 +19,7 @@ export function know(documents, { proof = false, limit } = {}) {
     knowledge.add(read.triples, { source: name, asking });
   }
   const loaded = performance.now();
+  knowledge.settle();
   let contradiction = null;
   for (const fuse of knowledge.fuses) {
     const [found] = knowledge.ask(fuse);
@@ -56,7 +57,9 @@ function writeProof(order, nodes, out) {
       for (let link = node.because; link !== null; link = link.before) because[link.index] = link.node;
       const rule = node.rule.whole ?? node.rule;
       parts.push(`${reason('rule')} {${rule.goals.map((goal) => out.write(goal.term)).join('. ')}} => ${statement(rule.head)}`.replace(/^(\S+) (.*)$/, '$1 {$2}'));
-    } else if (node.builtin) because.push(...(node.supports ?? []));
+      if (node.rule.from) because.push(node.rule.from);
+    } else if (node.builtin) because.push(...(node.searches ?? []).flatMap((search) => search.found));
+    else if (node.from) because.push(node.from);
     else parts.push(`${reason('source')} ${JSON.stringify(node.source)}`);
     if (because.length) parts.push(`${reason('evidence')} (${because.map((item) => numbers.get(item)).join(' ')})`);
     return `${parts.join(';\n    ')}.\n`;

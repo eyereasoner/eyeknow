@@ -25,20 +25,32 @@ export const literal = (value, type = `${XSD}string`, lang = '') =>
 export const TRUE = literal('true', `${XSD}boolean`);
 export const FALSE = literal('false', `${XSD}boolean`);
 
-// kind is 'list', 'formula' (its items are triples), 'triple' (subject,
-// predicate, object) or 'skolem': the node a rule makes, named after the rule,
+// kind is 'list', 'formula' (its items are triples, whose order does not
+// matter), 'triple' (subject, predicate, object) or 'skolem': the node a rule makes, named after the rule,
 // the blank node in it and the values it was made for.
 export function compound(kind, items, name = '') {
-  if (items.every((item) => item.ground)) return once(`${kind}${name}(${items.map((item) => item.id).join(' ')}`, () => ({ kind, items, name }));
+  if (items.every((item) => item.ground)) {
+    if (kind === 'formula' && items.length > 1) items = [...new Set(items)];
+    const ids = items.map((item) => item.id);
+    if (kind === 'formula') ids.sort();
+    return once(`${kind}${name}(${ids.join(' ')}`, () => ({ kind, items, name }));
+  }
   return { kind, items, name, ground: false };
 }
 export const list = (items) => compound('list', items);
+export const variablesOf = (term, found = new Set()) => {
+  term = deref(term);
+  if (term.kind === 'var') found.add(term);
+  else if (!term.ground && term.items) for (const item of term.items) variablesOf(item, found);
+  return found;
+};
 export const triple = (s, p, o) => compound('triple', [s, p, o]);
 
 // A variable of a running search; its value is only set while two terms are
 // being unified. A slot is a variable of a rule: a place in its environment.
-export class Var { kind = 'var'; ground = false; value = null; }
-export const slot = (index, name) => ({ kind: 'slot', index, name, ground: false });
+// blank says that it was a blank node inside braces.
+export class Var { kind = 'var'; ground = false; value = null; constructor(blank = false) { this.blank = blank; } }
+export const slot = (index, name, blank = false) => ({ kind: 'slot', index, name, blank, ground: false });
 
 export function deref(term) {
   while (term.kind === 'var' && term.value !== null) term = term.value;
@@ -55,7 +67,7 @@ export function resolve(term) {
 export function rename(term, names = new Map()) {
   if (term.ground) return term;
   if (term.kind === 'var') {
-    if (!names.has(term)) names.set(term, new Var());
+    if (!names.has(term)) names.set(term, new Var(term.blank));
     return names.get(term);
   }
   return compound(term.kind, term.items.map((item) => rename(item, names)), term.name);
@@ -85,13 +97,57 @@ function bind(variable, term) {
   trail.push(variable);
   return true;
 }
+// The formulas that unify() met: it leaves them to unifiers(), as they can be
+// equal in more than one way.
+let pending = [];
+let tries = 0;
+
+// Call found() for each way in which attempt(), made of unify() and match(),
+// can succeed. Two formulas are equal when each triple of one is in the other.
+export function unifiers(attempt, found) {
+  const from = mark(), outer = pending;
+  pending = [];
+  if (attempt()) {
+    if (pending.length === 0) found();
+    else { tries = 0; settle(pending, found); }
+  }
+  undo(from);
+  pending = outer;
+}
+function settle([pair, ...rest], found) {
+  if (pair === undefined) { found(); return; }
+  const [a, b] = pair.map((term) => term.items);
+  const both = (x, y, next) => {
+    if (++tries > 1_000_000) throw new Error('two formulas have too many ways to be equal');
+    const at = mark();
+    pending = [];
+    if (unify(x, y)) next(pending);
+    undo(at);
+  };
+  const cover = (i, used, more) => {
+    if (i < a.length) {
+      // A triple that is the same as one in a formula without variables is that one.
+      const same = pair[1].ground && a[i].ground ? b.indexOf(a[i]) : -1;
+      if (same >= 0) cover(i + 1, new Set(used).add(same), more);
+      else b.forEach((y, j) => both(a[i], y, (extra) => cover(i + 1, new Set(used).add(j), [...more, ...extra])));
+      return;
+    }
+    const missing = b.findIndex((y, j) => !used.has(j));
+    if (missing < 0) settle([...more, ...rest], found);
+    else a.forEach((x) => both(x, b[missing], (extra) => cover(i, new Set(used).add(missing), [...more, ...extra])));
+  };
+  cover(0, new Set(), []);
+}
+
 export function unify(a, b) {
   a = deref(a);
   b = deref(b);
   if (a === b) return true;
   if (a.kind === 'var') return bind(a, b);
   if (b.kind === 'var') return bind(b, a);
-  if ((a.ground && b.ground) || a.kind !== b.kind || a.name !== b.name || a.items?.length !== b.items?.length) return false;
+  if ((a.ground && b.ground) || a.kind !== b.kind) return false;
+  if (a.kind === 'formula') { pending.push([a, b]); return true; }
+  if (a.name !== b.name || a.items?.length !== b.items?.length) return false;
   return a.items !== undefined && a.items.every((item, i) => unify(item, b.items[i]));
 }
 
@@ -99,7 +155,7 @@ export function unify(a, b) {
 // value gets a new variable.
 export function fill(term, env) {
   if (term.ground) return term;
-  if (term.kind === 'slot') return (env[term.index] ??= new Var());
+  if (term.kind === 'slot') return (env[term.index] ??= new Var(term.blank));
   return compound(term.kind, term.items.map((item) => fill(item, env)), term.name);
 }
 
@@ -116,6 +172,7 @@ export function match(term, env, other) {
     // What a rule makes is known only after its premises.
     return hasSkolem(term) || bind(other, fill(term, env));
   }
+  if (term.kind === 'formula') return unify(fill(term, env), other);
   if (other.kind !== term.kind || other.name !== term.name || other.items.length !== term.items.length) return false;
   return term.items.every((item, i) => match(item, env, other.items[i]));
 }

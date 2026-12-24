@@ -30,9 +30,9 @@ const page = (out, body) => `${out.header()}${body ? '\n' : ''}${body}`;
 export function verify(proof, documents) {
   const { knowledge, prefixes } = load(documents);
   const nodes = readProof(proof, knowledge);
-  const { steps, searches } = check(nodes, knowledge);
+  const { steps, searches, trusted } = check(nodes, knowledge);
   const out = writer(prefixes), answers = linesOf(nodes, knowledge, out);
-  return { text: page(out, answers.join('')), answers, steps, searches };
+  return { text: page(out, answers.join('')), answers, steps, searches, trusted };
 }
 
 export function know(documents, { proof = false, limit } = {}) {
@@ -48,11 +48,11 @@ export function know(documents, { proof = false, limit } = {}) {
   const nodes = contradiction ? [] : (knowledge.questions.length ? knowledge.questions : knowledge.forward).flatMap((question) => knowledge.ask(question));
   const searched = performance.now();
   // Only what checks is shown.
-  const { steps, searches, order } = check(nodes, knowledge);
+  const checking = check(nodes, knowledge), { steps, searches, trusted } = checking;
   const checked = performance.now();
   const out = writer(prefixes), answers = linesOf(nodes, knowledge, out);
-  const text = proof ? proofText(order, nodes, prefixes) : page(out, answers.join(''));
-  return { text, answers, contradiction, stats: { answers: answers.length, steps, searches, inferences: knowledge.steps,
+  const text = proof ? proofText(checking, nodes, prefixes, knowledge) : page(out, answers.join(''));
+  return { text, answers, contradiction, stats: { answers: answers.length, steps, searches, trusted, inferences: knowledge.steps,
     load: Math.round(loaded - start), search: Math.round(searched - loaded), check: Math.round(checked - searched) } };
 }
 

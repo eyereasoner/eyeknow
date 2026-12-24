@@ -1,9 +1,10 @@
 // Proofs as Notation3: writing the steps, and reading them back so that they
 // can be checked again, elsewhere and later.
 import { writer, parse } from './n3.js';
+import { SEARCHES } from './builtins.js';
 import { RULE, keyOfRule, makeRule, triplesOf } from './rules.js';
 import { concludes } from './check.js';
-import { TRUE, Var, blank, compound, fill, iri, keyOf, list, numberOf, resolve } from './terms.js';
+import { FALSE, TRUE, Var, blank, compound, fill, iri, keyOf, list, numberOf, resolve } from './terms.js';
 
 const REASON = 'http://www.w3.org/2000/10/swap/reason#';
 const BASE = 'http://proof.invalid/';
@@ -12,9 +13,11 @@ const BASE = 'http://proof.invalid/';
 // - a given fact its r:source;
 // - an inference its r:rule, the values of its variables r:with, and as
 //   r:evidence a step for each premise; one more when a step concluded the rule;
-// - a built-in relation nothing more, or for one that searches what was r:asked
-//   and its r:searches: formula, template and answers of each.
-export function proofText(order, nodes, prefixes) {
+// - a built-in relation nothing more, or for one that searches what was r:asked.
+// Then come the searches, with the steps they r:found, and the tables that
+// confirm them: what each r:has for its goal. Those are not steps: a table that
+// has too much, or too little, does not confirm anything.
+export function proofText({ order, all, trusted }, nodes, prefixes, knowledge) {
   const known = new Map(prefixes), blanks = new Map(), number = new Map(order.map((node, i) => [node, `<#${i + 1}>`]));
   known.set(known.has('r') ? 'reason' : 'r', REASON);
   const out = writer(known, blanks);
@@ -38,16 +41,21 @@ export function proofText(order, nodes, prefixes) {
       if (rule.from) evidence.push(rule.from);
       parts.push(`${reason('rule')} ${ruleText(rule)}`);
       if (rule.size) parts.push(`${reason('with')} (${Array.from({ length: rule.size }, (_, i) => (node.env[i] ? out.write(node.env[i]) : '?none')).join(' ')})`);
-    } else if (node.searches) {
-      parts.push(`${reason('asked')} ${braces(node.goal)}`);
-      parts.push(`${reason('searches')} (${node.searches.map(({ formula, template, found }) => `(${out.write(formula)} ${out.write(template)} ${steps(found)})`).join(' ')})`);
-    } else if (!node.builtin) {
+    } else if (SEARCHES.has(node.term.items[1])) parts.push(`${reason('asked')} ${braces(node.goal)}`);
+    else if (!node.builtin) {
       if (node.from) evidence = [node.from];
       parts.push(`${reason('source')} ${JSON.stringify(node.source)}`);
     }
     if (evidence.length) parts.push(`${reason('evidence')} ${steps(evidence)}`);
     return `${parts.join(';\n    ')}.\n`;
   });
+  let count = 0;
+  for (const { formula, template, found } of all.searches.values()) {
+    lines.push(`<#search${++count}> ${reason('for')} (${out.write(formula)} ${out.write(template)});\n    ${reason('found')} ${steps(found)}.\n`);
+  }
+  const has = (name, about, terms) => lines.push(`<#${name}> ${about}${reason('has')} (${terms.map(braces).join(' ')}).\n`);
+  if (all.searches.size && knowledge.derived.size) has('rules', '', [...knowledge.derived.values()]);
+  if (!trusted) [...all.tables.values()].forEach(({ goal, answers }, i) => has(`table${i + 1}`, `${reason('goal')} ${braces(goal)};\n    `, answers.map((node) => node.term)));
   const definitions = nodeTexts(blanks, out, reason, makers, ruleText);
   return `${out.header()}\n${definitions.map((text) => `${text}\n`).join('')}${lines.join('\n')}\n<#proof> ${reason('component')} ${[...new Set(nodes)].map((node) => number.get(node)).join(', ') || '()'}.\n`;
 }
@@ -124,8 +132,8 @@ export function readProof(text, knowledge) {
   };
 
   // What the nodes are.
-  for (const [subject, { label, node, rule, with: values, gives }] of subjects) {
-    if (gives !== undefined || (label === undefined && values === undefined)) continue;
+  for (const [subject, { label, node, rule, with: values }] of subjects) {
+    if (!label && !values || subjects.get(subject).gives) continue;
     if (label) nodes.set(subject, blank(label.value));
     else {
       const maker = rule && read(rule);
@@ -137,7 +145,7 @@ export function readProof(text, knowledge) {
   const steps = new Map();
   const step = (name) => steps.get(name) ?? fail(`${name.value ?? 'a term'} is not an earlier step`);
   const says = (term) => keyOf(term.kind === 'triple' ? compound('formula', [term]) : term);
-  for (const [subject, { gives, rule: written, with: values, evidence, asked, searches }] of subjects) {
+  for (const [subject, { gives, rule: written, with: values, evidence, asked }] of subjects) {
     if (gives === undefined) continue;
     const because = itemsOf(evidence).map(step), what = value(gives);
     let node;
@@ -168,16 +176,29 @@ export function readProof(text, knowledge) {
       const [term] = what.kind === 'formula' && what.items.length === 1 ? what.items : fail(`${subject.value} gives no fact`);
       if (asked) {
         const goal = value(asked).items?.[0] ?? fail('a fact is expected');
-        node = { term, builtin: true, goal, searches: itemsOf(searches).map((item) => {
-          const [formula, template, found] = itemsOf(item);
-          const search = [value(formula), value(template)];
-          return { key: keyOf(list(search)), formula: search[0], template: search[1], found: itemsOf(found).map(step) };
-        }) };
+        node = { term, builtin: true, goal };
       } else if (subjects.get(subject).source) {
         node = because.length ? { term, from: because[0] } : { term: given.get(keyOf(term)) ?? fail(`the fact of ${subject.value} is not given`) };
       } else node = { term, builtin: true };
     }
     steps.set(subject, node);
+  }
+
+  // What was searched for, and what confirms it. Rules here are not given: no
+  // step can rest on them.
+  for (const { for: sought, found, goal, has } of subjects.values()) {
+    if (sought) {
+      const pair = value(sought);
+      if (pair.kind !== 'list' || pair.items.length !== 2) fail('a search is for a formula and a template');
+      const [formula, template] = pair.items;
+      knowledge.asked.set(keyOf(pair), { formula, template, found: itemsOf(found).map(step) });
+    } else if (has) {
+      const terms = itemsOf(has).map((term) => (term === FALSE ? term : value(term).items?.[0] ?? fail('a fact is expected')));
+      if (goal) {
+        const about = value(goal).items?.[0] ?? fail('a goal is expected');
+        knowledge.complete.set(keyOf(about), { goal: about, answers: terms.map((term) => ({ term })), keys: new Set(terms.map((term) => keyOf(term))) });
+      } else for (const term of terms) knowledge.conclude(term, 'proof', { term: TRUE, builtin: true });
+    }
   }
 
   // The answers must be answers to the questions.

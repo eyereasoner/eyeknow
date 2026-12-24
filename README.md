@@ -50,6 +50,8 @@ the answers that the proof proves, or says what is wrong with it.
 - **Negation and collecting** (`log:notIncludes`, `log:collectAllIn`, `log:forAllIn`) look at
   everything that follows, in a search that is finished first. A rule that would depend on its own
   negation is refused.
+- **The proof shows that a search missed nothing.** It has the tables of the search, and the checker
+  confirms that no fact and no rule adds an answer to them.
 - **A blank node in a conclusion** is a new node, the same one for the same values of the
   variables in that conclusion. Rules that keep inventing nodes never end; `--limit` stops them.
 - **Rules that conclude rules** are applied first, until they give no new rules. Rules are also
@@ -66,9 +68,8 @@ the answers that the proof proves, or says what is wrong with it.
 - `log:callWithCut` depends on the order of rules, and `log:becomes` changes facts while reasoning,
   so they do not fit here.
 - A rule that is concluded because something is *not* known, and then changes that, is refused.
-- The checker repeats each step, but not a search: that something is *not* known, or that a
-  collected list is complete, rests on the engine. `--stats` counts these as `searches`. So a
-  forged proof could leave out what a search found; `--check` says how many steps depend on that.
+- When a rule is concluded from something that is *not* known, the searches cannot be confirmed to be
+  complete. `--check` and `--stats` then say how many are `trusted`.
 - `--check` shows that the answers in a proof hold, not that there are no others.
 - Relative IRIs in a document depend on where the file is, so check a proof with the files in the
   same place, or use full IRIs.

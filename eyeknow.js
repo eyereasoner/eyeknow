@@ -36,8 +36,8 @@ const read = (name, asking) => (name === '-' ? { text: readFileSync(0, 'utf8'), 
 try {
   const documents = [...files.map((name) => read(name, false)), ...questions.map((name) => read(name, true))];
   if (options.check) {
-    const { text, steps, searches } = verify(readFileSync(options.check, 'utf8'), documents);
-    process.stdout.write(`# The proof checks, in ${steps} steps.\n${searches ? `# ${searches} of them rest on a search that is not repeated here.\n` : ''}${text}`);
+    const { text, steps, searches, trusted } = verify(readFileSync(options.check, 'utf8'), documents);
+    process.stdout.write(`# The proof checks, in ${steps} steps.\n${trusted ? `# It rests on ${trusted} searches that could not be confirmed to be complete.\n` : searches ? `# Its ${searches} searches missed nothing.\n` : ''}${text}`);
   } else {
     const { text, stats, contradiction } = know(documents, options);
     process.stdout.write(text);

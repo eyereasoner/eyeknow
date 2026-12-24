@@ -1,6 +1,7 @@
 // Rules: how a document's rules become premises and a conclusion with slots.
 import { BUILTINS, SEARCHES } from './builtins.js';
-import { FALSE, NS, TRUE, Var, compound, iri, keyOf, list, slot, triple } from './terms.js';
+import { writer } from './n3.js';
+import { FALSE, NS, TRUE, Var, compound, deref, fill, iri, keyOf, list, match, resolve, slot, triple, unifiers } from './terms.js';
 
 export const RULE = iri(`${NS.log}implies`), REVERSED = iri(`${NS.log}isImpliedBy`);
 // These hold when their formula does, so a rule can have it as premises itself.
@@ -100,3 +101,32 @@ function keyOfParts(premises, plain, nodes) {
   return `${premises.map((item) => keyOf(item, names)).join(' ')} => ${keyOf(plain, names)}`;
 }
 export const keyOfRule = (rule) => (rule.key ??= keyOfParts(rule.goals.map((goal) => goal.term), rule.plain, rule.nodes));
+
+// What a rule that concludes rules adds, when it concludes this: its rules,
+// and everything when its conclusion is a variable.
+export function concludedBy(maker, term) {
+  if (!isFormula(term)) throw new Error(`a rule${maker.source ? ` of ${maker.source}` : ''} concludes ${term.kind === 'var' ? 'something whose parts are not known' : 'a term that is not a formula'}`);
+  if (term === FALSE) return [term];
+  return triplesOf(term).map(straight).filter((item) => item.items[1] === RULE || maker.head.kind === 'slot');
+}
+
+// The values a rule starts with for a goal, for each way its conclusion fits.
+export function forGoal(rule, goal, found) {
+  const env = new Array(rule.size);
+  unifiers(() => rule.head.items.every((item, i) => match(item, env, goal.items[i])), () => found(Array.from(env, (term) => term && resolve(term))));
+}
+
+// The first premise that can be tried with the values known so far. For a
+// built-in relation also the pairs to unify, one for each way it holds.
+export function nextPremise(rule, left, env, solve) {
+  for (const index of left) {
+    const { term, builtin, waits } = rule.goals[index];
+    if (waits.some(([other, at]) => !env[at]?.ground && left.includes(other))) continue;
+    const goal = fill(term, env), [s, p, o] = goal.items;
+    if (builtin === undefined) return { index, goal };
+    const found = builtin(deref(s), deref(o), solve);
+    if (found !== null) return { index, goal, pairs: SEARCHES.has(p) ? found : found.map(([x, y]) => [goal, triple(x, p, y)]) };
+  }
+  const names = writer([['math', NS.math], ['log', NS.log], ['list', NS.list], ['string', NS.string]]);
+  throw new Error(`too little is known for ${names.write(rule.goals[left[0]].term)}${rule.source ? ` in a rule of ${rule.source}` : ''}`);
+}

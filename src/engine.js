@@ -2,8 +2,8 @@
 // goal in a table, so a goal is searched once, whoever asks: rules need no
 // direction, their order does not matter, and a rule that needs itself waits
 // for more answers instead of looping.
-import { BUILTINS, SEARCHES } from './builtins.js';
-import { QUESTION, RESERVED, RULE, REVERSED, asData, isFormula, makeRule, straight, triplesOf } from './rules.js';
+import { BUILTINS } from './builtins.js';
+import { QUESTION, RESERVED, RULE, REVERSED, asData, concludedBy, forGoal, isFormula, makeRule, nextPremise, straight, triplesOf } from './rules.js';
 import { FALSE, NS, TRUE, compound, deref, fill, keyOf, list, match, rename, resolve, triple, unifiers, unify } from './terms.js';
 import { writer } from './n3.js';
 
@@ -51,7 +51,7 @@ export class Knowledge {
   questions = [];
   forward = [];
   makers = [];                   // rules that conclude rules, as questions
-  derived = new Set();
+  derived = new Map();
   settled = false;
   fuses = [];
   complete = new Map();
@@ -130,7 +130,9 @@ export class Knowledge {
     for (let count = -1; count !== this.derived.size;) {
       count = this.derived.size;
       forget();
-      for (const maker of [...this.makers]) for (const node of this.ask(maker)) this.derive(maker, node);
+      // Together, so that the order of the rules does not matter.
+      const found = this.makers.map((maker) => [maker, this.ask(maker)]);
+      for (const [maker, nodes] of found) for (const node of nodes) this.derive(maker, node);
     }
     forget();
     const answers = (found) => found.map((node) => keyOf(node.term)).sort().join('\n');
@@ -139,20 +141,18 @@ export class Knowledge {
     }
   }
   derive(maker, node) {
-    if (node.term === FALSE && !this.derived.has(FALSE)) {
-      this.derived.add(FALSE);
-      this.addRule(TRUE, FALSE, { source: maker.source, stated: false, from: node });
-    }
-    if (!isFormula(node.term)) throw new Error(`a rule${maker.source ? ` of ${maker.source}` : ''} concludes ${node.term.kind === 'var' ? 'something whose parts are not known' : 'a term that is not a formula'}`);
-    for (const item of triplesOf(node.term).map(straight)) {
-      const [s, p, o] = item.items, key = keyOf(item);
-      if ((p !== RULE && maker.head.kind !== 'slot') || this.derived.has(key)) continue;
-      this.derived.add(key);
-      if (p === RULE && isFormula(s) && (isFormula(o) || o.kind === 'var')) this.addRule(s, o, { source: maker.source, forward: true, from: node });
-      else if (p === RULE) throw new Error(`a rule is concluded whose parts are not known: ${writer([[ 'log', NS.log ]]).write(item)}`);
-      else if (item.ground) this.addFact(item, maker.source, node);
-      else this.addRule(TRUE, compound('formula', [item]), { source: maker.source, stated: false, from: node });
-    }
+    for (const item of concludedBy(maker, node.term)) this.conclude(item, maker.source, node);
+  }
+  conclude(item, source, from) {
+    const key = keyOf(item);
+    if (this.derived.has(key)) return;
+    this.derived.set(key, item);
+    if (item === FALSE) { this.addRule(TRUE, FALSE, { source, stated: false, from }); return; }
+    const [s, p, o] = item.items;
+    if (p === RULE && isFormula(s) && (isFormula(o) || o.kind === 'var')) this.addRule(s, o, { source, forward: true, from });
+    else if (p === RULE) throw new Error(`a rule is concluded whose parts are not known: ${writer([['log', NS.log]]).write(item)}`);
+    else if (item.ground) this.addFact(item, source, from);
+    else this.addRule(TRUE, compound('formula', [item]), { source, stated: false, from });
   }
 
   // The nodes of all answers to a question, a rule by itself.
@@ -216,10 +216,7 @@ class Search {
     }
     if (table.closed) return table;
     for (const rule of rulesFor.toReversed()) {
-      const env = new Array(rule.size);
-      unifiers(() => rule.head.items.every((item, i) => match(item, env, goal.items[i])), () => {
-        this.agenda.push({ frame: { rule, table, env: Array.from(env, (term) => term && resolve(term)), left: rule.goals.map((_, i) => i), because: null } });
-      });
+      forGoal(rule, goal, (env) => this.agenda.push({ frame: { rule, table, env, left: rule.goals.map((_, i) => i), because: null } }));
     }
     return table;
   }
@@ -232,41 +229,24 @@ class Search {
       this.answer(frame.table, term, { term, rule, env, because: frame.because });
       return;
     }
-    for (const index of left) {
-      const { term, builtin, waits } = rule.goals[index];
-      if (waits.some(([other, at]) => !env[at]?.ground && left.includes(other))) continue;
-      const goal = fill(term, env);
-      if (builtin === undefined) {
-        const rulesFor = this.knowledge.rulesFor(goal);
-        this.knowledge.mustKnow(goal.items[1], rulesFor);
-        const table = rulesFor.length ? this.tableFor(goal, rulesFor) : null;
-        const task = { frame, index, goal, answers: table?.answers ?? this.knowledge.factsFor(goal), next: 0, waiting: false };
-        table?.readers.push(task);
-        if (task.answers.length) this.agenda.push(task); else task.waiting = true;
-        return;
-      }
-      const searches = SEARCHES.has(goal.items[1]) ? [] : null;
-      const found = builtin(deref(goal.items[0]), deref(goal.items[2]), (formula, template) => {
-        const answers = this.knowledge.solve(formula, template);
-        searches.push({ key: keyOf(list([formula, template])), formula, template, found: answers });
-        return answers;
-      });
-      if (found === null) continue;
-      for (const [s, o] of found.toReversed()) {
-        if (searches) this.advance(frame, index, s, o, { builtin: true, goal, searches });
-        else this.advance(frame, index, goal, triple(s, goal.items[1], o), { builtin: true });
-      }
+    const { index, goal, pairs } = nextPremise(rule, left, env, (formula, template) => this.knowledge.solve(formula, template));
+    if (pairs) {
+      for (const [a, b] of pairs.toReversed()) this.advance(frame, index, a, b, { builtin: true, goal });
       return;
     }
-    const names = writer([['math', NS.math], ['log', NS.log], ['list', NS.list], ['string', NS.string]]);
-    throw new Error(`too little is known for ${names.write(rule.goals[left[0]].term)}${rule.source ? ` in a rule of ${rule.source}` : ''}`);
+    const rulesFor = this.knowledge.rulesFor(goal);
+    this.knowledge.mustKnow(goal.items[1], rulesFor);
+    const table = rulesFor.length ? this.tableFor(goal, rulesFor) : null;
+    const task = { frame, index, goal, answers: table?.answers ?? this.knowledge.factsFor(goal), next: 0, waiting: false };
+    table?.readers.push(task);
+    if (task.answers.length) this.agenda.push(task); else task.waiting = true;
   }
 
   // The frame after an answer to one of its premises: goal is that answer.
   advance(frame, index, goal, answer, node) {
     unifiers(() => unify(goal, answer), () => {
       const env = frame.env.map((term) => (term === undefined ? undefined : resolve(term)));
-      const found = node.builtin ? { ...node, term: resolve(node.goal ?? goal) } : node;
+      const found = node.builtin ? { ...node, term: resolve(node.goal) } : node;
       this.agenda.push({ frame: { rule: frame.rule, table: frame.table, env, left: frame.left.filter((other) => other !== index),
         because: { node: found, index, before: frame.because } } });
     });

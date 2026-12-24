@@ -95,11 +95,11 @@ test('a forged proof proves nothing that does not follow', () => {
   let seed = 11, refused = 0, tried = 0;
   const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
   const derived = [{ text: `${P}:m a :Cat. :c a :Dog. :k a :Cow. {?x a :Cat} => {{?y a :Dog} => {?y :fears ?x, _:n}}. {?x a :Cow} => {?x :gives 1.5}.` }, { text: `${P}{?x ?p ?y} => {?x ?p ?y}.`, asking: true }];
-  for (const all of [...['path', 'socrates', 'witch', 'zebra', 'peano'].map((name) => documents(name)), derived]) {
+  for (const all of [...['path', 'socrates', 'witch', 'zebra', 'peano', 'meal', 'dog', 'defeasible-logic', 'access-control-policy'].map((name) => documents(name)), derived]) {
     const proof = know(all, { proof: true }).text, tokens = proof.split(/(\s+|(?<=[({])|(?=[)}])|(?=\.\s))/);
     const places = tokens.flatMap((token, i) => (/\S/.test(token) ? [i] : [])), same = (line) => line.replace(/_:b\d+/g, '_:b'), truth = new Set(know(all).answers.map(same));
     const start = performance.now();
-    for (let i = 0; i < 1500 * scale && performance.now() - start < 1500 * scale; i++) {
+    for (let i = 0; i < 1500 * scale && performance.now() - start < 1000 * scale; i++) {
       const forged = [...tokens], a = places[random(places.length)], b = places[random(places.length)];
       if (random(4) === 0) forged[a] = '';
       else if (random(2)) forged[a] = tokens[b];
@@ -131,6 +131,55 @@ test('the command writes a proof and checks it, whole, through a pipe', () => {
     assert.equal(bad.stdout, '');
     assert.match(bad.stderr, /^eyeknow: the proof does not check: the fact of .* is not given\n$/);
   } finally { rmSync(at, { recursive: true }); }
+});
+
+test('a saved proof shows that a search missed nothing', () => {
+  const [proof, all] = saved('meal');
+  assert.equal(verify(proof, all).trusted, 0);
+  assert.equal(verify(proof, all).searches, 2);
+  const refuse = (change, pattern) => {
+    const text = change(proof);
+    assert.notEqual(text, proof);
+    assert.throws(() => verify(text, all), pattern);
+  };
+  // Each forgery makes the lasagne seem safe for Kim, or leaves out what shows it.
+  const [table] = proof.match(/<#table\d+> r:goal \{:lasagne :contains \?\w+\};\s+r:has .*\n/);
+  refuse((text) => text.replace(table, table.replace(' {:lasagne :contains :cashews}', '')), /a table has not all answers/);
+  refuse((text) => text.replace(table, ''), /a table is missing/);
+  refuse((text) => text.replace(/<#search1>[^.]*\.\n/, ''), /a search is missing/);
+  // A fact that is new since the proof was made.
+  assert.throws(() => verify(proof, documents('meal', (n3) => `${n3}\n:rice a :Nut.`)), /does not check/);
+  // An entry that is not the goal does not make a table complete.
+  const small = [{ text: `${P}:a a :C. {:a a :C} => {:a :p 1}. {?s log:notIncludes {:a :p 1}} => {:a :lacks :p}.` }, { text: `${P}{:a ?p ?x} => {:a ?p ?x}.`, asking: true }];
+  const empty = [{ text: small[0].text.replace(':a a :C. {', '{') }, small[1]];
+  const lacking = know(empty, { proof: true }).text;
+  assert.deepEqual(verify(lacking, empty).answers, [':a :lacks :p.\n']);
+  for (const entry of ['', '{:b :p 1}', '{:a :p 2}', '{:a :p 1}']) {
+    assert.throws(() => verify(lacking.replace(/r:goal \{:a :p 1\};\s+r:has \(\)/, `r:goal {:a :p 1}; r:has (${entry})`), small), /does not check/, entry);
+  }
+});
+
+test('two rules that each hold when the other does not have no proof, either way', () => {
+  const all = [{ text: `${P}{?s log:notIncludes {:a :q 1}} => {:a :p 1}. {?s log:notIncludes {:a :p 1}} => {:a :q 1}.` }, { text: `${P}{:a ?p 1} => {:a ?p 1}.`, asking: true }];
+  assert.throws(() => know(all), /depends on whether/);
+  const proof = `@prefix r: <http://www.w3.org/2000/10/swap/reason#>. ${P}
+<#1> r:gives {?s log:notIncludes {:a :q 1}}; r:asked {?s log:notIncludes {:a :q 1}}.
+<#2> r:gives {:a :p 1}; r:rule {{?s log:notIncludes {:a :q 1}} => {:a :p 1}}; r:with (?s); r:evidence (<#1>).
+<#3> r:gives {:a :p 1}; r:rule {{:a ?p 1} => {:a ?p 1}}; r:with (:p); r:evidence (<#2>).
+<#5> r:gives ({:a :p 1} true); r:rule {{:a :p 1} => ({:a :p 1} true)}; r:evidence (<#2>).
+<#search1> r:for ({:a :q 1} true); r:found ().
+<#search2> r:for ({:a :p 1} true); r:found (<#5>).
+<#table1> r:goal {:a :q 1}; r:has ().
+<#table2> r:goal {:a :p 1}; r:has ({:a :p 1}).
+<#proof> r:component <#3>.`;
+  assert.throws(() => verify(proof, all), /rests on itself/);
+  // Rules that conclude such rules: neither can come first.
+  assert.throws(() => answers(':t :on 1. {:t :on 1. ?s log:notIncludes {:a :q 1}} => {{:t :on 1} => {:a :p 1}}. {:t :on 1. ?s log:notIncludes {:a :p 1}} => {{:t :on 1} => {:a :q 1}}.', ':a ?p 1'), /concluded from what was not known|depends on whether/);
+});
+
+test('a search that a concluded rule rests on is trusted, and counted', () => {
+  const all = [{ text: `${P}:a a :C. {?x a :C. ?s log:notIncludes {?x :old ?y}} => {{?z a :C} => {?z :near ?x}}.` }, { text: `${P}{?x :near ?y} => {?x :near ?y}.`, asking: true }];
+  assert.equal(verify(know(all, { proof: true }).text, all).trusted, 1);
 });
 
 test('a proof is about the facts and the question it is checked against', () => {

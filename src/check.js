@@ -1,12 +1,11 @@
-// Checking a proof, without the engine: every step is its rule with the
-// variables filled in, and rests on steps that give its premises. What a
-// step says about all that follows (that something is not known, or that a
-// list has everything) rests on complete searches, which this does not repeat.
-// It counts those steps, checks each answer the searches found, and draws the
-// conclusion from these answers again.
-import { RULE, keyOfRule, makeRule, straight, triplesOf } from './rules.js';
-import { FALSE, TRUE, blank, compound, deref, fill, keyOf, list, rename, resolve, triple, unifiers, unify } from './terms.js';
+// Checking a proof, without searching. Every step is its rule with the
+// variables filled in, and rests on steps that give its premises. What a step
+// says about all that follows (that something is not known, or that a list has
+// everything) is confirmed from the tables of the search: they have all
+// answers when no fact and no rule gives one more from what is in them.
 import { BUILTINS, SEARCHES } from './builtins.js';
+import { RULE, concludedBy, forGoal, keyOfRule, makeRule, nextPremise, straight, triplesOf } from './rules.js';
+import { FALSE, TRUE, blank, compound, deref, fill, keyOf, list, rename, resolve, triple, unifiers, unify } from './terms.js';
 
 // A term with its variables made constants, so that nothing can fill them in.
 const fixed = new Map();
@@ -30,11 +29,91 @@ export function concludes(term, rule) {
   });
 }
 
-// The number of steps and of complete searches in a proof, or an error. The
+// Confirms that searches found everything. knowledge.complete has the tables,
+// and knowledge.asked the searches. tables and searches are those it used.
+class Completeness {
+  tables = new Map();
+  searches = new Map();
+  active = new Set();
+  constructor(knowledge) { this.knowledge = knowledge; }
+
+  // Whether the rules that rules conclude are all there. When that rests on a
+  // search itself, there is no order in which to confirm the two.
+  get confirmed() {
+    if (this.rulesKnown === undefined) {
+      this.rulesKnown = true;
+      this.close((expand) => this.knowledge.makers.forEach((maker) => expand(maker, [], (term) => {
+        if (concludedBy(maker, term).some((item) => !this.knowledge.derived.has(keyOf(item)))) throw new Error('the proof does not check: a concluded rule is missing');
+      })), (formula, template) => { this.rulesKnown = false; return this.search(formula, template).found; });
+    }
+    return this.rulesKnown;
+  }
+  search(formula, template) {
+    const search = this.knowledge.asked.get(keyOf(list([formula, template])));
+    if (search === undefined) throw new Error('the proof does not check: a search is missing');
+    return search;
+  }
+  // The nodes a search found, after confirming that there are no others; used
+  // gets those of the searches that this rests on as well.
+  found(formula, template, used) {
+    const key = keyOf(list([formula, template])), { found } = this.search(formula, template);
+    if (this.active.has(key)) throw new Error('the proof does not check: a search rests on itself');
+    if (!this.searches.has(key)) {
+      const rests = [...found];
+      if (this.confirmed) {
+        this.active.add(key);
+        const keys = new Set(found.map((node) => keyOf(node.term)));
+        this.close((expand) => expand(makeRule(list([formula, template]), formula), [], (term) => {
+          if (!keys.has(keyOf(term))) throw new Error('the proof does not check: a search has another answer');
+        }), (...inner) => this.found(...inner, rests));
+        this.active.delete(key);
+      }
+      this.searches.set(key, { formula, template, found, rests });
+    }
+    used.push(...this.searches.get(key).rests);
+    return found;
+  }
+
+  // Expand what start() gives, and each table that this reads, one step.
+  close(start, solve) {
+    const seen = new Map(), waiting = [];
+    const read = (goal) => {
+      const rules = this.knowledge.rulesFor(goal);
+      this.knowledge.mustKnow(goal.items[1], rules);
+      if (!rules.length) return this.knowledge.factsFor(goal);
+      const key = keyOf(goal), table = this.knowledge.complete.get(key);
+      if (table === undefined) throw new Error('the proof does not check: a table is missing');
+      if (!seen.has(key) && !this.tables.has(key)) { seen.set(key, table); waiting.push(table); }
+      return table.answers;
+    };
+    const expand = (rule, env, each) => {
+      const frames = [{ env, left: rule.goals.map((_, i) => i) }];
+      while (frames.length) {
+        const frame = frames.pop();
+        if (!frame.left.length) { each(resolve(fill(rule.head, frame.env))); continue; }
+        const { index, goal, pairs } = nextPremise(rule, frame.left, frame.env, solve), left = frame.left.filter((other) => other !== index);
+        for (const [a, b] of pairs ?? read(goal).map(({ term }) => [goal, term.ground ? term : rename(term)])) {
+          unifiers(() => unify(a, b), () => frames.push({ env: Array.from(frame.env, (term) => term && resolve(term)), left }));
+        }
+      }
+    };
+    start(expand);
+    while (waiting.length) {
+      const { goal, keys } = waiting.pop();
+      if (goal.ground && keys.has(keyOf(goal))) continue;           // it has the only answer there can be
+      const each = (term) => { if (!keys.has(keyOf(term))) throw new Error('the proof does not check: a table has not all answers'); };
+      for (const { term } of this.knowledge.factsFor(goal)) unifiers(() => unify(goal, term.ground ? term : rename(term)), () => each(resolve(goal)));
+      for (const rule of this.knowledge.rulesFor(goal)) forGoal(rule, goal, (env) => expand(rule, env, each));
+    }
+    for (const [key, table] of seen) this.tables.set(key, table);
+  }
+}
+
+// The number of steps in a proof, and how it used searches, or an error. The
 // nodes are visited once each; order gives them, premises first.
 export function check(nodes, knowledge) {
   const state = new Map(), order = [];
-  let searches = 0;
+  const all = new Completeness(knowledge);
   const pending = nodes.map((node) => [node, false]);
   const fail = (message, node) => { throw new Error(`the proof does not check: ${message} (${keyOf(node.term)})`); };
   while (pending.length) {
@@ -48,16 +127,11 @@ export function check(nodes, knowledge) {
     if (node.builtin) {
       const p = node.term.items[1], relation = BUILTINS.get(p);
       if (SEARCHES.has(p)) {
-        searches++;
-        const [s, , o] = node.goal.items.map(deref);
+        const [s, , o] = node.goal?.items.map(deref) ?? fail('it is not known what a search asked', node);
         const pairs = relation(s, o, (formula, template) => {
-          const key = keyOf(list([formula, template]));
-          const search = node.searches.find((item) => item.key === key) ?? fail('a search is missing', node);
-          for (const item of search.found) {
-            if (!item.rule || !instance(item.term, list([formula, template]))) fail('a search has an answer to another question', node);
-            next.push(item);
-          }
-          return search.found;
+          const found = all.found(formula, template, next);
+          for (const item of found) if (!item.rule || !instance(item.term, list([formula, template]))) fail('a search has an answer to another question', node);
+          return found;
         });
         let holds = false;
         for (const [a, b] of pairs ?? []) unifiers(() => unify(a, b), () => { holds ||= keyOf(resolve(node.goal)) === keyOf(node.term); });
@@ -88,5 +162,5 @@ export function check(nodes, knowledge) {
     }
     for (const item of next) if (state.get(item) !== 'done') pending.push([item, false]);
   }
-  return { steps: order.length, searches, order };
+  return { steps: order.length, searches: all.searches.size, trusted: all.searches.size && !all.confirmed ? all.searches.size : 0, order, all };
 }

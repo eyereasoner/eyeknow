@@ -293,3 +293,8 @@ test('Notation3 is read as written', () => {
   same(':a :b """x"y\n""". # comment\n', ':a :b "x\\"y\\n".');
   same('PREFIX q: <http://example.org/>\nq:a.b q:p (1 2.5 3e0 -4).', ':a.b :p (1 2.5 3e0 -4).');
 });
+
+test('the paper names the version of the package', () => {
+  const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+  assert.equal(read('PAPER.md').match(/^Version: +eyeknow (.*)$/m)[1], JSON.parse(read('package.json')).version);
+});

@@ -90,3 +90,9 @@ the answers that the proof proves, or says what is wrong with it.
 `examples/` has ten cases from [EYE](https://github.com/eyereasoner/eye) and `meal.n3`, the example
 of the paper, with EYE's answers in `NAME.answer.n3`. The tests compare with them, also after shuffling the facts and rules.
 `tools/compare.sh` makes those answers again and times the reasoners.
+
+## Releasing
+
+`./release patch "What changed"` tests, sets the version, commits, tags and pushes. The tag starts
+`.github/workflows/release.yml`, which tries the package, publishes it to npm and creates the GitHub
+release. npm must know that workflow as the trusted publisher of `eyeknow`.

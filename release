@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Release eyeknow: test, bump the version, commit, tag and push. The tag
+# starts the workflow that publishes to npm and creates the GitHub release.
+#
+#     ./release patch "Read annotations on a statement"
+set -euo pipefail
+
+TYPE="${1:-}"
+MESSAGE="${2:-}"
+fail() { echo "Error: $1" >&2; exit 1; }
+
+[[ "$TYPE" =~ ^(major|minor|patch)$ ]] || fail "usage: $0 {major|minor|patch} \"what changed\""
+# The message is the commit, the tag and the title of the release.
+ONLY_VERSION='^[[:space:]]*([Rr]elease[[:space:]]*)?(v?[0-9.]+)?[[:space:]]*$'
+[[ "$MESSAGE" =~ $ONLY_VERSION ]] && fail 'say what changed, for example: ./release patch "Read annotations on a statement"'
+
+cd "$(dirname "$0")"
+[[ -z "$(git status --porcelain)" ]] || fail "there are uncommitted changes; commit or stash them first"
+git switch -q main
+git pull -q --ff-only
+npm test
+
+VERSION="$(npm version "$TYPE" --no-git-tag-version)"
+sed -i "s/^Version:    eyeknow .*/Version:    eyeknow ${VERSION#v}/" PAPER.md
+node --test --test-name-pattern="version" test/test.js
+
+git commit -qam "$MESSAGE"
+git tag -a "$VERSION" -m "$MESSAGE"
+git push -q --atomic origin main "$VERSION"
+echo "Released $VERSION: $MESSAGE"

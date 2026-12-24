@@ -325,7 +325,7 @@ reasoner may say that it cannot do something. It should not let that look like a
 
 ## 10. What it does not do
 
-The limits of version 0.1.0 are plain:
+The limits of this version are plain:
 
 - Some built-in relations of EYE are missing, such as reading another document
   while reasoning. Using one is an error.

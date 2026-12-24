@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to publish to npm, such as v0.1.1'
+        required: true
+        type: string
+      dry_run:
+        description: 'Test the package without publishing it'
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      # Trusted publishing needs npm 11.5.1 or later, which Node.js 24 ships.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+      - name: Check that the tag is the version of the package
+        run: test "$TAG" = "v$(node -p 'require("./package.json").version')"
+      - name: Try the packed package
+        run: |
+          examples="$PWD/examples"
+          directory="$(mktemp -d)"
+          npm pack --silent --pack-destination "$directory"
+          cd "$directory"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund ./eyeknow-*.tgz
+          inputs=("$examples/meal.n3" --query "$examples/meal.query.n3")
+          npx eyeknow "${inputs[@]}" --proof > proof.n3
+          npx eyeknow "${inputs[@]}" --check proof.n3 | tee checked.n3
+          grep -qxF ':risotto :suits :Kim.' checked.n3
+          node --input-type=module -e "import { know, verify } from 'eyeknow'; if (!know || !verify) process.exit(1);"
+      # npm accepts this workflow as the trusted publisher of eyeknow, so no
+      # token is stored.
+      - name: Publish to npm
+        if: ${{ !inputs.dry_run }}
+        run: npm publish
+
+  github:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          message="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.commit.message | split("\n")[0]')"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "$TAG — $message" --notes "$message" --generate-notes

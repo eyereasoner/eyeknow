@@ -14,11 +14,13 @@ a question; it answers, and checks the proof of every answer before it shows it.
 ```
 
 ```sh
-node eyeknow.js data.n3 --query question.n3       # the answers
-node eyeknow.js data.n3 --query question.n3 --proof > proof.n3
-node eyeknow.js data.n3 --query question.n3 --check proof.n3
-npm test
+npm install -g eyeknow
+eyeknow data.n3 --query question.n3               # the answers
+eyeknow data.n3 --query question.n3 --proof > proof.n3
+eyeknow data.n3 --query question.n3 --check proof.n3
 ```
+
+In a copy of the repository, `node eyeknow.js` does the same and `npm test` runs the tests.
 
 In a program, `know` gives the answers and `verify` checks a saved proof:
 

@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: ['lts/*', 'lts/-1']
+        node: ['lts/*', 'lts/-1', '20']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v5

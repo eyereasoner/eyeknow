@@ -20,6 +20,17 @@ node eyeknow.js data.n3 --query question.n3 --check proof.n3
 npm test
 ```
 
+In a program, `know` gives the answers and `verify` checks a saved proof:
+
+```js
+import { know, verify } from 'eyeknow';
+
+const documents = [{ text: data }, { text: question, asking: true }];
+const { answers } = know(documents);
+const { text: proof } = know(documents, { proof: true });
+verify(proof, documents);                 // throws when the proof is wrong
+```
+
 A question is a rule, `{ :a :path ?x } => { :a :path ?x }.` Without one, eyeknow writes what the
 `=>` rules conclude. It needs Node 20 or later and nothing else.
 

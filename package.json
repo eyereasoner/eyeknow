@@ -1,13 +1,38 @@
 {
   "name": "eyeknow",
   "version": "0.1.0",
-  "private": true,
   "description": "A small Notation3 reasoner: one kind of rule, one engine, and a checked proof behind every answer.",
+  "keywords": [
+    "notation3",
+    "n3",
+    "rdf",
+    "reasoner",
+    "rules",
+    "proof",
+    "semantic-web"
+  ],
+  "homepage": "https://github.com/eyereasoner/eyeknow#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eyereasoner/eyeknow.git"
+  },
+  "bugs": "https://github.com/eyereasoner/eyeknow/issues",
   "type": "module",
   "exports": "./src/index.js",
-  "bin": { "eyeknow": "eyeknow.js" },
-  "scripts": { "test": "node --test test/test.js" },
-  "engines": { "node": ">=20" },
+  "bin": {
+    "eyeknow": "eyeknow.js"
+  },
+  "files": [
+    "eyeknow.js",
+    "src",
+    "PAPER.md"
+  ],
+  "scripts": {
+    "test": "node --test test/test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "author": "Jos De Roo",
   "license": "MIT"
 }

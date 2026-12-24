@@ -19,6 +19,7 @@ nav [aria-current] { text-decoration-thickness: 3px; }
    and the buttons and the message stay in view. */
 .wide { max-width: 1240px; }
 .wide header { margin-bottom: 16px; }
+h1 small { color: #59636e; font-size: 16px; font-weight: 400; white-space: nowrap; }
 .pick { display: flex; align-items: center; gap: 10px; }
 .pick select { flex: 0 1 320px; min-width: 0; }
 .bar { position: sticky; top: 0; z-index: 1; margin: 6px 0 10px; padding: 10px 0; background: #fff; border-bottom: 1px solid #d1d9e0; }

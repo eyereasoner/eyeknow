@@ -3,7 +3,7 @@
 A small [Notation3](https://w3c.github.io/N3/spec/) reasoner. You give it facts and rules and ask
 a question; it answers, and checks the proof of every answer before it shows it.
 [The paper](PAPER.md) tells why it exists and how it works. Try it in the
-[playground](https://eyereasoner.github.io/eyeknow/playground.html), in your browser.
+[playground](https://eyereasoner.github.io/eyeknow/playground), in your browser.
 
 ```n3
 @prefix : <http://example.org/>.
@@ -97,7 +97,8 @@ of the paper, with EYE's answers in `NAME.answer.n3`. The tests compare with the
 ## The playground
 
 `playground.html` runs `src/` in the browser, and sends nothing to a server. To try it from a copy of
-the repository, serve that folder, for example with `python3 -m http.server`.
+the repository, serve that folder, for example with `python3 -m http.server`, and open
+`playground.html` there.
 
 ## Releasing
 

@@ -64,6 +64,8 @@ test('the playground answers, proves, checks and refuses', { skip, timeout: 6000
     assert.match(await result(), /^:risotto :suits :Kim\.$/m);
     assert.equal(await run('document.getElementById("check").disabled'), true);
 
+    assert.equal(await run('document.getElementById("version").textContent'), JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version);
+
     await click('proof');
     await status(/^2 answers in /);
     const proof = await result();

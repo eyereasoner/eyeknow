@@ -9,8 +9,8 @@
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body class="wide">
-<nav aria-label="Project"><a href="./">eyeknow</a><a href="playground.html" aria-current="page">Playground</a><a href="paper.html">Paper</a><a href="https://github.com/eyereasoner/eyeknow">Repository ↗</a></nav>
-<header><img src="assets/eye.png" width="56" height="56" alt=""><h1>eyeknow playground</h1></header>
+<nav aria-label="Project"><a href="./">eyeknow</a><a href="playground" aria-current="page">Playground</a><a href="paper">Paper</a><a href="https://github.com/eyereasoner/eyeknow">Repository ↗</a></nav>
+<header><img src="assets/eye.png" width="56" height="56" alt=""><h1>eyeknow playground <small id="version"></small></h1></header>
 <main>
 <p>Ask for the answers, or for their proof. Then change something in the proof, and check it. Everything stays in your browser.</p>
 <div class="pick"><label for="example">Example</label><select id="example"></select></div>
@@ -133,6 +133,7 @@ for (const id of ['data', 'question', 'result']) at(id).oninput = () => fit(at(i
 let width = innerWidth;
 onresize = () => { if (innerWidth !== width) { width = innerWidth; document.querySelectorAll('textarea').forEach(fit); } };
 for (const id of ['data', 'question']) at(id).onkeydown = (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !at('answers').disabled) { event.preventDefault(); run('answers', true); } };
+fetch('package.json').then((response) => response.json()).then(({ version }) => { at('version').textContent = version; }, () => {});
 const asked = location.hash.slice(1);
 at('example').value = Object.hasOwn(EXAMPLES, asked) ? asked : 'meal';
 load(at('example').value);

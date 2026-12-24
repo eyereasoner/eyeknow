@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Try eyeknow, a small Notation3 reasoner, in your browser">
+<title>eyeknow playground</title>
+<link rel="icon" href="assets/eye.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body class="wide">
+<nav aria-label="Project"><a href="./">eyeknow</a><a href="playground.html" aria-current="page">Playground</a><a href="paper.html">Paper</a><a href="https://github.com/eyereasoner/eyeknow">Repository ↗</a></nav>
+<header><img src="assets/eye.png" width="56" height="56" alt=""><h1>eyeknow playground</h1></header>
+<main>
+<p>Ask for the answers, or for their proof. Then change something in the proof, and check it. Everything stays in your browser.</p>
+<div class="bar">
+  <label for="example">Example</label>
+  <select id="example"></select>
+  <button id="answers" class="main">Answers</button>
+  <button id="proof">Proof</button>
+  <button id="check" disabled>Check this proof</button>
+  <button id="stop" disabled>Stop</button>
+</div>
+<p id="status" role="status"></p>
+<div class="panes">
+  <div>
+    <label class="grow">Facts and rules<textarea id="data" spellcheck="false" autocapitalize="off"></textarea></label>
+    <label>Question<textarea id="question" rows="6" spellcheck="false" autocapitalize="off" placeholder="Empty: write what the => rules conclude"></textarea></label>
+  </div>
+  <div><label class="grow">Result<textarea id="result" spellcheck="false" autocapitalize="off"></textarea></label></div>
+</div>
+</main>
+<script type="module">
+// The name of each example, and whether it has a question in a file of its own.
+const EXAMPLES = {
+  meal: ['Which dish suits whom', true], socrates: ['Socrates is mortal', true], witch: ['She is a witch', true],
+  path: ['Paths in both directions', true], dog: ['Who needs a dog licence', false], 'defeasible-logic': ['Birds fly, penguins do not', false],
+  'access-control-policy': ['Access policy', true], dijkstra: ['Shortest paths', true], zebra: ['Five houses puzzle', true],
+  peano: ['Factorial with Peano numbers', true], fibonacci: ['Large Fibonacci numbers', true],
+};
+const SHOWN = 500_000;                             // characters of a result that a text field can bear
+const at = (id) => document.getElementById(id);
+const buttons = ['answers', 'proof', 'check'].map(at);
+let worker = null;
+let whole = null;                                  // the proof, when the field only shows its start
+let hasProof = false;
+
+const say = (text, kind = '') => { at('status').textContent = text; at('status').className = kind; };
+const busy = (on) => {
+  for (const button of buttons) button.disabled = on;
+  at('check').disabled = on || !hasProof;
+  at('stop').disabled = !on;
+};
+const count = (n, one, more = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : more}`;
+const show = (text) => {
+  whole = text.length > SHOWN ? text : null;
+  at('result').value = text.slice(0, SHOWN);
+  at('result').scrollTop = 0;
+  return whole ? ` Only the start is shown: it has ${count(text.length, 'character')}.` : '';
+};
+
+function run(action) {
+  worker?.terminate();
+  worker = new Worker('assets/worker.js', { type: 'module' });
+  worker.onmessage = ({ data }) => { finish(); done(action, data); };
+  worker.onerror = (event) => { finish(); say(`This browser cannot run eyeknow: ${event.message ?? 'no module workers'}`, 'bad'); };
+  busy(true);
+  say('Working…');
+  const documents = [{ text: at('data').value, name: 'facts and rules' }];
+  if (at('question').value.trim()) documents.push({ text: at('question').value, name: 'question', asking: true });
+  worker.postMessage({ action, documents, proof: whole ?? at('result').value });
+}
+function finish() { worker?.terminate(); worker = null; busy(false); }
+
+function done(action, { error, text, stats, answers, contradiction, steps, searches, trusted }) {
+  if (error) { say(`${error[0].toUpperCase()}${error.slice(1)}.`, 'bad'); if (action !== 'check') forget(); return; }
+  if (contradiction) { forget(); say(`The facts contradict a rule that concludes false: ${contradiction}`, 'bad'); return; }
+  if (action === 'check') {
+    const complete = trusted ? ` It rests on ${count(trusted, 'search', 'searches')} that could not be confirmed.` : searches ? ` Its ${count(searches, 'search', 'searches')} missed nothing.` : '';
+    say(`The proof checks, in ${count(steps, 'step')}, for ${count(answers.length, 'answer')}.${complete}`, 'good');
+    return;
+  }
+  hasProof = action === 'proof';
+  at('check').disabled = !hasProof;
+  const rest = show(text);
+  say(`${count(answers.length, 'answer')} in ${stats.search + stats.check} ms, with a checked proof of ${count(stats.steps, 'step')}.${rest}`, 'good');
+}
+function forget() { hasProof = false; whole = null; at('result').value = ''; at('check').disabled = true; }
+
+async function load(name) {
+  const read = async (file) => {
+    const response = await fetch(`examples/${file}`);
+    if (!response.ok) throw new Error(`cannot read ${file}`);
+    return response.text();
+  };
+  try {
+    const [data, question] = await Promise.all([read(`${name}.n3`), EXAMPLES[name][1] ? read(`${name}.query.n3`) : '']);
+    if (at('example').value !== name) return;      // another one was chosen meanwhile
+    at('data').value = data;
+    at('question').value = question;
+    history.replaceState(null, '', `#${name}`);
+    run('answers');
+  } catch (error) { say(`${error.message}`, 'bad'); }
+}
+
+for (const [name, [title]] of Object.entries(EXAMPLES)) at('example').add(new Option(title, name));
+at('example').onchange = () => { forget(); load(at('example').value); };
+for (const action of ['answers', 'proof', 'check']) at(action).onclick = () => run(action);
+at('stop').onclick = () => { finish(); say('Stopped.'); };
+at('result').oninput = () => { whole = null; };
+for (const id of ['data', 'question']) at(id).onkeydown = (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !at('answers').disabled) { event.preventDefault(); run('answers'); } };
+const asked = location.hash.slice(1);
+at('example').value = Object.hasOwn(EXAMPLES, asked) ? asked : 'meal';
+load(at('example').value);
+</script>
+</body>
+</html>

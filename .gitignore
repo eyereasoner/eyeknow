@@ -4,3 +4,4 @@
 *.cpuprofile
 /.claude/settings.local.json
 /_site/
+/.cache/

@@ -79,6 +79,10 @@ test('the playground answers, proves, checks and refuses', { skip, timeout: 6000
     await click('answers');
     await status(/^Facts and rules:1:\d+: a term expected/);
     assert.equal(await result(), '');
+    await put('data', '@prefix : <http://e/>. @prefix log: <http://www.w3.org/2000/10/swap/log#>. {?x log:uri "http://e/a". </README.md> log:content ?t. </none> log:content ?u} => {?x :is ?u}. {</README.md> log:content ?t} => {:it :is :read}.'.replaceAll('</', `<http://127.0.0.1:${server.address().port}/`));
+    await put('question', '');
+    await click('answers');
+    await status(/^1 answer in .*\nNote: cannot read http:.*none: HTTP 404\.$/s);
     await put('data', '@prefix : <http://e/>. :n :is 0. {?x :is ?n. (?n 1) <http://www.w3.org/2000/10/swap/math#sum> ?m} => {?x :is ?m}.');
     await put('question', '');
     await click('answers');

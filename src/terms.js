@@ -1,10 +1,20 @@
 // Terms. A term without variables exists once: equal terms are the same
-// object, so comparing them is one step, however large they are.
+// object, so comparing them is one step, however large they are. Numbers of one
+// type can be written in several ways, as 1.0 and 1.00: same is the term with
+// every number in one way, so two terms are equal when they have the same same.
 const LOG = 'http://www.w3.org/2000/10/swap/log#';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 export const NS = { log: LOG, xsd: XSD, rdf: RDF, math: 'http://www.w3.org/2000/10/swap/math#',
-  list: 'http://www.w3.org/2000/10/swap/list#', string: 'http://www.w3.org/2000/10/swap/string#' };
+  list: 'http://www.w3.org/2000/10/swap/list#', string: 'http://www.w3.org/2000/10/swap/string#',
+  time: 'http://www.w3.org/2000/10/swap/time#', crypto: 'http://www.w3.org/2000/10/swap/crypto#' };
+
+// Numbers: whole and decimal numbers are exact, as a BigInt and a count of
+// decimals; a double is a JavaScript number.
+const INTEGER = /^[+-]?\d+$/, DECIMAL = /^[+-]?\d*\.\d+$/, DOUBLE = /^(NaN|[+-]?(INF|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?))$/;
+const DOUBLES = new Set([`${XSD}double`, `${XSD}float`]);
+const EXACT = new Set(['integer', 'decimal', 'nonNegativeInteger', 'positiveInteger', 'nonPositiveInteger', 'negativeInteger',
+  'long', 'int', 'short', 'byte', 'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte'].map((name) => XSD + name));
 
 const known = new Map();
 function once(key, make) {
@@ -13,6 +23,7 @@ function once(key, make) {
     term = make();
     term.ground = true;
     term.id = String(known.size);
+    term.same = term;
     known.set(key, term);
   }
   return term;
@@ -20,8 +31,14 @@ function once(key, make) {
 
 export const iri = (value) => once(`<${value}`, () => ({ kind: 'iri', value }));
 export const blank = (label) => once(`_${label}`, () => ({ kind: 'blank', label }));
-export const literal = (value, type = `${XSD}string`, lang = '') =>
-  once(`"${type} ${lang} ${value}`, () => ({ kind: 'literal', value, type, lang }));
+export function literal(value, type = `${XSD}string`, lang = '') {
+  const term = once(`"${type} ${lang} ${value}`, () => ({ kind: 'literal', value, type, lang }));
+  if (term.number === undefined && numberOf(term) !== null) {
+    const plain = plainText(term.number);
+    if (plain !== value) term.same = literal(plain, type);
+  }
+  return term;
+}
 export const TRUE = literal('true', `${XSD}boolean`);
 export const FALSE = literal('false', `${XSD}boolean`);
 
@@ -33,7 +50,9 @@ export function compound(kind, items, name = '') {
     if (kind === 'formula' && items.length > 1) items = [...new Set(items)];
     const ids = items.map((item) => item.id);
     if (kind === 'formula') ids.sort();
-    return once(`${kind}${name}(${ids.join(' ')}`, () => ({ kind, items, name }));
+    const term = once(`${kind}${name}(${ids.join(' ')}`, () => ({ kind, items, name }));
+    if (term.same === term && items.some((item) => item.same !== item)) term.same = compound(kind, items.map((item) => item.same), name);
+    return term;
   }
   return { kind, items, name, ground: false };
 }
@@ -48,7 +67,9 @@ export const triple = (s, p, o) => compound('triple', [s, p, o]);
 
 // A variable of a running search; its value is only set while two terms are
 // being unified. A slot is a variable of a rule: a place in its environment.
-// blank says that it was a blank node inside braces.
+// blank says that it was a blank node inside braces: true in a premise, where it
+// can be anything, and 'given' in what is said, where it is something without a
+// name, that no other term is equal to.
 export class Var { kind = 'var'; ground = false; value = null; constructor(blank = false) { this.blank = blank; } }
 export const slot = (index, name, blank = false) => ({ kind: 'slot', index, name, blank, ground: false });
 
@@ -77,7 +98,7 @@ export function rename(term, names = new Map()) {
 export function keyOf(term, names = new Map()) {
   if (term.ground) return term.id;
   if (term.kind === 'var' || term.kind === 'slot') {
-    if (!names.has(term)) names.set(term, `?${names.size}`);
+    if (!names.has(term)) names.set(term, `${term.blank === 'given' ? '!' : '?'}${names.size}`);
     return names.get(term);
   }
   return `${term.kind[0]}${term.name}(${term.items.map((item) => keyOf(item, names)).join(' ')})`;
@@ -92,6 +113,10 @@ function occurs(variable, term) {
   return term === variable || (!term.ground && term.items !== undefined && term.items.some((item) => occurs(variable, item)));
 }
 function bind(variable, term) {
+  if (variable.blank === 'given') {
+    if (term.kind === 'var' && term.blank !== 'given') [variable, term] = [term, variable];
+    else if (term.kind !== 'var' && !term.fixed) return false;
+  }
   if (!term.ground && occurs(variable, term)) return false;
   variable.value = term;
   trail.push(variable);
@@ -145,7 +170,8 @@ export function unify(a, b) {
   if (a === b) return true;
   if (a.kind === 'var') return bind(a, b);
   if (b.kind === 'var') return bind(b, a);
-  if ((a.ground && b.ground) || a.kind !== b.kind) return false;
+  if (a.ground && b.ground) return a.same === b.same;
+  if (a.kind !== b.kind) return false;
   if (a.kind === 'formula') { pending.push([a, b]); return true; }
   if (a.name !== b.name || a.items?.length !== b.items?.length) return false;
   return a.items !== undefined && a.items.every((item, i) => unify(item, b.items[i]));
@@ -178,17 +204,11 @@ export function match(term, env, other) {
 }
 const hasSkolem = (term) => term.kind === 'skolem' || (term.items !== undefined && term.items.some(hasSkolem));
 
-// Numbers: whole and decimal numbers are exact, as a BigInt and a count of
-// decimals; a double is a JavaScript number.
-const INTEGER = /^[+-]?\d+$/, DECIMAL = /^[+-]?\d*\.\d+$/;
-const DOUBLES = new Set([`${XSD}double`, `${XSD}float`]);
-const EXACT = new Set(['integer', 'decimal', 'nonNegativeInteger', 'positiveInteger', 'nonPositiveInteger', 'negativeInteger',
-  'long', 'int', 'short', 'byte', 'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte'].map((name) => XSD + name));
 export function numberOf(term) {
   if (term.kind !== 'literal') return null;
   if (term.number === undefined) {
     term.number = null;
-    if (DOUBLES.has(term.type)) term.number = { double: Number(term.value.replace('INF', 'Infinity')) };
+    if (DOUBLES.has(term.type)) term.number = DOUBLE.test(term.value) ? { double: Number(term.value.replace('INF', 'Infinity')) } : null;
     else if (EXACT.has(term.type) && INTEGER.test(term.value)) term.number = { units: BigInt(term.value), scale: 0 };
     else if (EXACT.has(term.type) && DECIMAL.test(term.value)) {
       const at = term.value.indexOf('.');
@@ -199,11 +219,22 @@ export function numberOf(term) {
 }
 export const isDouble = (number) => number.double !== undefined;
 export const toDouble = (number) => (isDouble(number) ? number.double : Number(`${number.units}e-${number.scale}`));
+// The number that a double is written as, in decimals; one that is far too large
+// or small for that stays a double.
+export function decimalOf(double) {
+  const [, sign, whole, part = '', power = '0'] = /^(-?)(\d+)(?:\.(\d+))?(?:e(.+))?$/.exec(String(double)) ?? [];
+  const scale = part.length - Number(power);
+  if (whole === undefined || Math.abs(scale) > 60) return { double };
+  return { units: BigInt(sign + whole + part) * 10n ** BigInt(Math.max(0, -scale)), scale: Math.max(0, scale), decimal: true };
+}
+const shortest = ({ units, scale }) => { while (scale > 0 && units % 10n === 0n) { units /= 10n; scale--; } return { units, scale }; };
+function digitsOf({ units, scale }) {
+  const digits = String(units < 0n ? -units : units).padStart(scale + 1, '0');
+  return `${units < 0n ? '-' : ''}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
+}
+const plainText = (number) => (isDouble(number) ? String(number.double === 0 ? 0 : number.double).replace('Infinity', 'INF') : digitsOf(shortest(number)));
 export function numberTerm(number) {
   if (isDouble(number)) return literal(String(number.double).replace('Infinity', 'INF').replace(/^[-\d.]+$/, '$&e0'), `${XSD}double`);
-  let { units, scale } = number;
-  while (scale > 0 && units % 10n === 0n) { units /= 10n; scale--; }
-  if (scale === 0) return literal(String(units), `${XSD}integer`);
-  const digits = String(units < 0n ? -units : units).padStart(scale + 1, '0');
-  return literal(`${units < 0n ? '-' : ''}${digits.slice(0, -scale)}.${digits.slice(-scale)}`, `${XSD}decimal`);
+  const text = digitsOf(shortest(number));
+  return text.includes('.') ? literal(text, `${XSD}decimal`) : number.decimal ? literal(`${text}.0`, `${XSD}decimal`) : literal(text, `${XSD}integer`);
 }

@@ -37,6 +37,13 @@ verify(proof, documents);                 // throws when the proof is wrong
 A question is a rule, `{ :a :path ?x } => { :a :path ?x }.` Without one, eyeknow writes what the
 `=>` rules conclude. It needs Node 20 or later and nothing else.
 
+When a rule knows too little to be tried, or a document it asks for cannot be read, the other answers
+are still given. Standard error tells what is missing, and the exit code is 3.
+
+Rules can read files and Web pages with `log:semantics` and `log:content`, so only run rules that you
+trust. In a program they can read nothing, unless you give `know` and `verify` a function for it:
+`{ read: (iri) => text }`.
+
 `--check` goes over a saved proof with the same data and question, and without searching. It writes
 the answers that the proof proves, or says what is wrong with it.
 
@@ -57,7 +64,7 @@ the answers that the proof proves, or says what is wrong with it.
 | `src/terms.js` | terms, unification, exact numbers |
 | `src/rules.js` | how rules become premises and conclusions |
 | `src/engine.js` | tables of answers, negation, collecting, concluded rules |
-| `src/builtins.js` | the `math:`, `list:`, `string:` and `log:` relations |
+| `src/builtins.js` | the `math:`, `list:`, `string:`, `log:`, `time:` and `crypto:` relations |
 | `src/check.js` | the proof checker, which never searches |
 | `src/proof.js` | writes proofs and reads them back |
 
@@ -72,12 +79,15 @@ the answers that the proof proves, or says what is wrong with it.
   data: a premise `{ ?p => ?c }` asks for them.
 - **Quoted formulas** are equal when they have the same triples, in any order.
 - **Repeating changes nothing**: a fact or rule that is written twice counts once.
-- **Numbers**: integers and decimals are exact, of any size.
+- **Numbers**: integers and decimals are exact, of any size. Two numbers of the same type are equal when
+  their values are: `1.50` is `1.5`.
+- **A rule that concludes a rule** and knows too little by itself goes on together with the rule that it
+  concludes: `{ A } => { { B } => { C } }` says the same as `{ A. B } => { C }`.
 
 ## Limits
 
-- Not supported yet: variables declared with `@forAll` and `@forSome`, annotations `{| |}`, reading
-  documents with `log:semantics`, and the other built-ins that are not in `src/builtins.js`. Using
+- Not supported yet: variables declared with `@forAll` and `@forSome`, annotations `{| |}`,
+  and the built-ins that are not in `src/builtins.js`. Using
   one is an error, not a missing answer.
 - `log:callWithCut` depends on the order of rules, and `log:becomes` changes facts while reasoning,
   so they do not fit here.
@@ -94,9 +104,18 @@ the answers that the proof proves, or says what is wrong with it.
 of the paper, with EYE's answers in `NAME.answer.n3`. The tests compare with them, also after shuffling the facts and rules.
 `tools/compare.sh` makes those answers again and times the reasoners.
 
+## The Notation3 test suite
+
+eyeknow passes all 1163 tests of the
+[Notation3 test suite](https://codeberg.org/phochste/notation3tests). `npm run sync` fetches its latest
+version into `.cache/notation3tests`, and from then on `npm test` runs it too.
+`node tools/notation3tests.js` runs only the suite, and with part of a name only those tests. It also
+saves and checks the proof of what each test concludes.
+
 ## The playground
 
-`playground.html` runs `src/` in the browser, and sends nothing to a server. To try it from a copy of
+`playground.html` runs `src/` in the browser, and sends nothing to a server. Only a
+rule that reads another document fetches it. To try it from a copy of
 the repository, serve that folder, for example with `python3 -m http.server`, and open
 `playground.html` there.
 

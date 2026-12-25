@@ -91,7 +91,7 @@ export function readProof(text, knowledge) {
   const fail = (message) => { throw new Error(`the proof does not check: ${message}`); };
   const subjects = new Map();
   const components = [];
-  for (const { items: [s, p, o] } of parse(text, { base: BASE, source: 'proof' }).triples) {
+  for (const { items: [s, p, o] } of parse(text, { base: BASE, source: 'proof', anyIri: true }).triples) {
     if (s.kind !== 'iri' || !p.value?.startsWith(REASON)) fail('it has a statement that is not a step');
     const name = p.value.slice(REASON.length);
     if (!subjects.has(s)) subjects.set(s, {});
@@ -104,7 +104,7 @@ export function readProof(text, knowledge) {
   const nodes = new Map(), names = new Map(), same = new Map();
   const actual = (term) => {
     if (term.kind === 'iri') return nodes.get(term) ?? term;
-    if (term.kind === 'named') return term.blank ? term : { ...term, blank: term.name.startsWith('e_') };
+    if (term.kind === 'named') return term.blank ? term : { ...term, blank: term.name.startsWith('g_') ? 'given' : term.name.startsWith('e_') };
     if (!term.items) return term;
     if (!same.has(term)) same.set(term, compound(term.kind, term.items.map(actual), term.name));
     return same.get(term);
@@ -203,6 +203,8 @@ export function readProof(text, knowledge) {
 
   // The answers must be answers to the questions.
   const asking = new Set((knowledge.questions.length ? knowledge.questions : knowledge.forward).map(keyOfRule));
+  // A rule that goes on for one that concludes it is asked too.
+  if (!knowledge.questions.length) for (const rule of knowledge.stated) if (rule.goesOn) asking.add(keyOfRule(rule));
   return components.map((name) => {
     const node = step(name);
     if (!node.rule || node.rule.whole || !(asking.has(keyOfRule(node.rule)) || (!knowledge.questions.length && node.rule.from))) fail(`${name.value} is no answer to a question`);

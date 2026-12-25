@@ -91,11 +91,20 @@ test('a saved proof can be read back and checked, also with nodes, concluded rul
   }
 });
 
+// What came with the Notation3 suite, all in one: reading a formula, looking in
+// it, rules that go on for the one that concludes them, and equal numbers.
+const FORMULAS = `${P}:e :says { :a :likes :b. :b :likes _:c. _:c :age 1.50 }. :l :of [ rdf:first 1.0; rdf:rest [ rdf:first 2; rdf:rest () ] ].
+{ :e :says ?f. ?f log:includes { ?x :likes ?y } } => { ?x :loves ?y }.
+{ :e :says ?f. ?f log:notIncludes { ?z :likes :a } } => { :a :is :alone }.
+{ :l :of ?l. ?l list:length ?n. ?l list:first "1"^^xsd:decimal } => { :l :size ?n }.
+{ ?x math:negation ?y } => { { ?x math:sum 3 } => { :no :way ?y }. }.
+{ ?x math:cos ?y. _:p math:sin _:q } => { { ?x math:cos 1.0 } => { :zero :cos ?x, ?y } }.
+{ { :a :b 1. { ?p :b ?q } => { ?q :c ?p } } log:conclusion ?c. ?c log:includes { ?x :c ?y } } => { ?x :rests ?y }.`;
 test('a forged proof proves nothing that does not follow', () => {
   let seed = 11, refused = 0, tried = 0;
   const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
   const derived = [{ text: `${P}:m a :Cat. :c a :Dog. :k a :Cow. {?x a :Cat} => {{?y a :Dog} => {?y :fears ?x, _:n}}. {?x a :Cow} => {?x :gives 1.5}.` }, { text: `${P}{?x ?p ?y} => {?x ?p ?y}.`, asking: true }];
-  for (const all of [...['path', 'socrates', 'witch', 'zebra', 'peano', 'meal', 'dog', 'defeasible-logic', 'access-control-policy'].map((name) => documents(name)), derived]) {
+  for (const all of [...['path', 'socrates', 'witch', 'zebra', 'peano', 'meal', 'dog', 'defeasible-logic', 'access-control-policy'].map((name) => documents(name)), derived, [{ text: FORMULAS }]]) {
     const proof = know(all, { proof: true }).text, tokens = proof.split(/(\s+|(?<=[({])|(?=[)}])|(?=\.\s))/);
     const places = tokens.flatMap((token, i) => (/\S/.test(token) ? [i] : [])), same = (line) => line.replace(/_:b\d+/g, '_:b'), truth = new Set(know(all).answers.map(same));
     const start = performance.now();
@@ -115,6 +124,16 @@ test('a forged proof proves nothing that does not follow', () => {
   assert.ok(refused > tried * 0.5, `${refused} of ${tried}`);
 });
 
+test('a proof cannot leave open what a built-in relation is about', () => {
+  for (const premise of ['?x log:notEqualTo 3', '3 log:notEqualTo ?x', '?x log:equalTo 3', '?x math:lessThan 3', '(?x) log:notEqualTo (3)', '(1 2) list:notMember ?x', '?x string:notMatches "a"', '?x math:cos 1.0']) {
+    for (const open of ['?x', '?v_0', '?e_0', '_:x']) {
+      const rule = `{${premise}} => {:a :is :other}`;
+      const proof = `${P}@prefix r: <http://www.w3.org/2000/10/swap/reason#>. <#1> r:gives {${premise.replace('?x', open)}}. <#2> r:gives {:a :is :other}; r:rule {${rule}}; r:with (${open}); r:evidence (<#1>). <#proof> r:component <#2>.`;
+      assert.throws(() => verify(proof, [{ text: `${P}${rule}.` }]), /does not check/, `${premise} with ${open}`);
+    }
+  }
+});
+
 test('the command writes a proof and checks it, whole, through a pipe', () => {
   const at = mkdtempSync(join(tmpdir(), 'eyeknow-')), run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('../eyeknow.js', import.meta.url)), ...args], { encoding: 'utf8', maxBuffer: 1e9 });
   try {
@@ -130,6 +149,21 @@ test('the command writes a proof and checks it, whole, through a pipe', () => {
     assert.equal(bad.status, 1);
     assert.equal(bad.stdout, '');
     assert.match(bad.stderr, /^eyeknow: the proof does not check: the fact of .* is not given\n$/);
+  } finally { rmSync(at, { recursive: true }); }
+});
+
+test('the command reads the documents that rules name, and tells what is missing', () => {
+  const at = mkdtempSync(join(tmpdir(), 'eyeknow-')), run = (name) => spawnSync(process.execPath, [fileURLToPath(new URL('../eyeknow.js', import.meta.url)), join(at, name)], { encoding: 'utf8' });
+  try {
+    writeFileSync(join(at, 'other.n3'), `${P}:a :b :c.`);
+    const rule = (name) => `${P}{ <${name}> log:semantics ?f. ?f log:includes { ?x :b ?y } } => { ?x :has ?y }.`;
+    writeFileSync(join(at, 'good.n3'), rule('other.n3'));
+    writeFileSync(join(at, 'none.n3'), rule('nothing.n3'));
+    const good = run('good.n3'), none = run('none.n3');
+    assert.deepEqual([good.status, good.stderr], [0, '']);
+    assert.match(good.stdout, /^:a :has :c\.$/m);
+    assert.equal(none.status, 3);
+    assert.match(none.stderr, /^# eyeknow: cannot read file:.*nothing\.n3: /);
   } finally { rmSync(at, { recursive: true }); }
 });
 
@@ -218,11 +252,54 @@ test('arithmetic is exact, and waits for its values', () => {
   assert.equal(value('(1 3) math:quotient ?z'), '0.3333333333333333e0');
   assert.equal(value('(1 8) math:quotient ?z'), '0.125');
   assert.equal(value('(2 200) math:exponentiation ?z'), String(2n ** 200n));
-  assert.equal(value('(-7 3) math:remainder ?z'), '2');
+  assert.equal(value('(-7 3) math:remainder ?z'), '-1');
   assert.equal(value('(?y 1) math:sum ?z. (2 3) math:product ?y'), '7');
   assert.equal(value('(1 0) math:quotient ?z'), undefined);
   assert.equal(value('2 math:equalTo 2.0. ("a" "b") string:concatenation ?z'), '"ab"');
-  assert.throws(() => value('(?y 1) math:sum ?z'), /too little is known for \(\?y 1\) math:sum \?z/);
+});
+
+test('what came with the Notation3 suite, and its proof', () => {
+  const all = [{ text: FORMULAS }], { answers: found, unknown } = know(all);
+  const facts = found.map((line) => line.trim()).filter((line) => !line.includes('=>'));
+  assert.deepEqual(facts.sort(), [':1 :rests :a.', ':a :is :alone.', ':a :loves :b.', ':b :loves _:g0.', ':l :size 2.', ':zero :cos 0.0.', ':zero :cos 1.0.'].map((line) => line.replace(':1', '1')).sort());
+  assert.equal(unknown.length, 1);
+  assert.match(unknown[0], /too little is known for .* math:negation|math:sum/);
+  assert.deepEqual(verify(know(all, { proof: true }).text, all).answers.sort(), found.sort());
+});
+
+test('a rule that knows too little gives nothing, and that is told', () => {
+  const rules = `${P}:a a :C. { ?x string:contains "a" } => { ?x :has "a" }. { ?x a :C } => { ?x :ok true }.`;
+  const { answers: found, unknown } = know([{ text: rules }]);
+  assert.deepEqual(found, [':a :ok true.\n']);
+  assert.match(unknown.join(), /^too little is known for \?x string:contains "a"/);
+  // But what is not known must be sure.
+  assert.throws(() => answers('{?x string:contains "a"} => {:a :has "a"}. {?s log:notIncludes {:a :has "a"}} => {:a :is :free}.'), /too little is known/);
+  assert.deepEqual(answers('{?x string:contains "a"} => {:a :has "a"}. {:a :has "a"} => {:a :is :full}. {?s log:notIncludes {:a :is :old}} => {:a :is :free}.'), [':a :is :free.']);
+});
+
+test('other documents: what is in them, and what cannot be read', () => {
+  const read = (name) => ({ 'http://e/a': '@prefix : <#>. :x :p 1. { ?x :p ?y } => { ?x :q ?y }.', 'http://e/bad': ':x :p' })[name] ?? (() => { throw new Error('HTTP 404'); })();
+  const all = [{ text: `${P}{ <http://e/a> log:semantics ?f. ?f log:conclusion ?c. ?c log:includes { ?x <http://e/a#q> ?y } } => { ?x :has ?y }. { <http://e/none> log:semantics ?f } => { :a :b ?f }. { <http://e/bad> log:semanticsOrError ?f. ?f log:rawType ?t } => { :bad :is ?t }.` }];
+  const { answers: found, unknown, text: proof } = { ...know(all, { read }), text: know(all, { read, proof: true }).text };
+  assert.deepEqual(found, ['<http://e/a#x> :has 1.\n', ':bad :is log:Literal.\n']);
+  assert.deepEqual(unknown, ['cannot read http://e/none: HTTP 404']);
+  assert.deepEqual(verify(proof, all, { read }).answers, found);
+  assert.throws(() => verify(proof, all), /does not check/);
+});
+
+test('numbers of one type are equal by value, and a quoted blank node is something', () => {
+  assert.deepEqual(answers(':a :p 1.50, "1"^^xsd:double. {:a :p "1.5"^^xsd:decimal, 1.0e0. "01"^^xsd:integer log:equalTo 1. 1 log:notEqualTo 1.0} => {:a :is 1}.'), [':a :is 1.']);
+  const says = '_:x :says { _:y :b :c }.';
+  assert.equal(answers(`${says} { ?a :says { ?a :b :c } } => { :a :is 1 }.`).length, 0);
+  assert.equal(answers(`${says} { ?a :says { :d :b :c } } => { :a :is 1 }.`).length, 0);
+  assert.equal(answers(`${says} { ?a :says { ?d :b :c } } => { :a :is 1 }.`).length, 1);
+  assert.equal(answers(':x :says { :d :b :c }. { ?a :says { _:z :b :c } } => { :a :is 1 }.').length, 1);
+});
+
+const suite = new URL('../.cache/notation3tests/', import.meta.url);
+test('the Notation3 suite passes', { skip: existsSync(suite) ? false : 'npm run sync fetches it' }, () => {
+  const { stdout } = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/notation3tests.js', import.meta.url))], { encoding: 'utf8' });
+  assert.match(stdout, /^(\d{4,})\/\1 tests of the Notation3 suite pass\n$/);
 });
 
 test('what is not supported is an error, not an answer that is missing', () => {
@@ -291,6 +368,9 @@ test('Notation3 is read as written', () => {
   same(':a :b :c, :d; :e "x"@en .', ':a :b :c. :a :b :d. :a :e "x"@EN.');
   same(':a is :b of :c. :a = :b. :a has :p "\\u0041".', ':c :b :a. :a <http://www.w3.org/2002/07/owl#sameAs> :b. :a :p "A".');
   same(':a :b """x"y\n""". # comment\n', ':a :b "x\\"y\\n".');
+  same('[ id :a :p 4.e2 ]. :c <- :q :a. :a :r """"""".', ':a :p 4.e2. :a :q :c. :a :r "\\"".');
+  assert.equal(parse('@base <http://a/b/c;p?q>. <../../g> <?y> <g;x=1/../y>.').triples[0].items.map((item) => item.value).join(' '), 'http://a/g http://a/b/c;p?y http://a/b/y');
+  for (const wrong of ['<http://e/\\u0020x>', '"\\uD800"', '"\\u0000"', 'e.:x']) assert.throws(() => parse(`@prefix e.: <http://e/>. @prefix : <http://e/>. :a :b ${wrong}.`), wrong);
   same('PREFIX q: <http://example.org/>\nq:a.b q:p (1 2.5 3e0 -4).', ':a.b :p (1 2.5 3e0 -4).');
 });
 

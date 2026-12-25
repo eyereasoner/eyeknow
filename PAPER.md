@@ -13,7 +13,7 @@ Notation3, answers questions about them, and checks the proof of each answer
 before showing it. It follows three earlier reasoners, EYE, EyeProlog and
 eyemind, and asks what remains when only the ideas that proved essential are
 kept. The answer so far is one language, one kind of rule, one engine and one
-kind of proof, in about 1,600 lines of JavaScript. This paper explains
+kind of proof, in about 2,000 lines of JavaScript. This paper explains
 those four choices, follows one example from the facts to the checked answer,
 reports how eyeknow compares with its predecessors, and says what it cannot
 do.
@@ -310,13 +310,27 @@ reads the data with its separate reader for Turtle, it needs only 376, and is
 the fastest of the three.
 
 In all, 82 of EYE's cases could be compared automatically, some of the ten
-among them. On 49 the answers are the same. On 30 eyeknow stops with a message:
-most of these use a relation or notation it does not have. Three differ,
-and none of them because eyeknow misses an answer. In one, only the
-notation of a number differs. In another, EYE leaves out two products of very
-large numbers that eyeknow computes correctly. In the third, a rule is
-written twice: EYE counts it twice, while for eyeknow repeating
-something adds nothing.
+among them. On 49 the answers are the same. On 27 eyeknow stops with a message:
+most of these use a relation or notation it does not have. Six differ. In three
+of them, only the notation of numbers differs. In another, EYE leaves out two
+products of very large numbers that eyeknow computes correctly. In the fifth, a
+rule is written twice: EYE counts it twice, while for eyeknow repeating
+something adds nothing. In the last, eyeknow does miss the answers. One of the
+rules gives it too little to start from, and it says so.
+
+A second test comes from outside. The Notation3 test suite [13] is a collection
+of 1163 small programs, made to compare reasoners. Each of them tries one detail of
+the language or of its relations: what must follow, what must not, and what
+must be refused. The previous version of eyeknow passed 691. This one passes all
+of them. The proof of what each program concludes was also saved, read back and
+checked.
+
+Most of the work was in the details of reading and of numbers. One part was
+a matter of principle. Some of these programs have a rule that cannot be tried, because
+nothing says what one of its names stands for. At first eyeknow
+refused the whole program. Now it leaves out that rule, gives the
+other answers, and says which rule it left out. It still refuses when something
+is to be absent, or when *all* of something is collected, because then every rule counts.
 
 One principle came out of this comparison. At first, a relation that eyeknow did not know
 simply never held, and answers silently went missing. Now it is an error. A
@@ -327,8 +341,9 @@ reasoner may say that it cannot do something. It should not let that look like a
 
 The limits of this version are plain:
 
-- Some built-in relations of EYE are missing, such as reading another document
-  while reasoning. Using one is an error.
+- Some built-in relations of EYE are missing. Using one is an error.
+- A rule that has too little to start from gives no answers. eyeknow reports it,
+  but does not look for another way.
 - Some notation is not read yet, such as annotations on a sentence.
 - Relations whose result depends on the order of rules, such as EYE's cut, are left
   out on purpose. They contradict the promise of Section 4. So are relations that
@@ -389,3 +404,4 @@ already finds the cashews in the lasagne, and it can tell you how it knows.
 10. T. Swift and D. S. Warren. [*XSB: Extending Prolog with Tabled Logic Programming*](https://arxiv.org/abs/1012.5123). 2010.
 11. N. Küchenmeister, A. Ivliev, D. Arndt and M. Krötzsch. [*Stratified Negation in RDF Rules: A Correct Approach*](https://arxiv.org/abs/2607.28778). 2026.
 12. N. G. de Bruijn. [*The AUTOMATH Mathematics Checking Project*](https://pure.tue.nl/ws/portalfiles/portal/4304253/696505.pdf). 1974.
+13. P. Hochstenbach. [*Notation3 Test Cases*](https://codeberg.org/phochste/notation3tests). 2025.

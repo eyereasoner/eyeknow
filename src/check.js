@@ -4,14 +4,14 @@
 // everything) is confirmed from the tables of the search: they have all
 // answers when no fact and no rule gives one more from what is in them.
 import { BUILTINS, SEARCHES } from './builtins.js';
-import { RULE, concludedBy, forGoal, keyOfRule, makeRule, nextPremise, straight, triplesOf } from './rules.js';
+import { RULE, Unknown, asData, concludedBy, forGoal, keyOfRule, makeRule, nextPremise, straight, triplesOf, viewed } from './rules.js';
 import { FALSE, TRUE, blank, compound, deref, fill, keyOf, list, rename, resolve, triple, unifiers, unify } from './terms.js';
 
 // A term with its variables made constants, so that nothing can fill them in.
 const fixed = new Map();
 const freeze = (term) => {
   if (term.ground) return term;
-  if (term.kind === 'var') { if (!fixed.has(term)) fixed.set(term, blank(`fixed_${fixed.size}`)); return fixed.get(term); }
+  if (term.kind === 'var') { if (!fixed.has(term)) fixed.set(term, Object.assign(blank(`fixed_${fixed.size}`), { fixed: true })); return fixed.get(term); }
   return compound(term.kind, term.items.map(freeze), term.name);
 };
 // Whether a term is an instance of a more general one.
@@ -91,7 +91,13 @@ class Completeness {
       while (frames.length) {
         const frame = frames.pop();
         if (!frame.left.length) { each(resolve(fill(rule.head, frame.env))); continue; }
-        const { index, goal, pairs } = nextPremise(rule, frame.left, frame.env, solve), left = frame.left.filter((other) => other !== index);
+        let next;
+        try { next = nextPremise(rule, frame.left, frame.env, solve, this.knowledge.lists); } catch (error) {
+          // The rule that says the same as this one goes on.
+          if (error instanceof Unknown && rule.joined && this.knowledge.derived.has(keyOf(asData(rule.joined)))) continue;
+          throw error;
+        }
+        const { index, goal, pairs } = next, left = frame.left.filter((other) => other !== index);
         for (const [a, b] of pairs ?? read(goal).map(({ term }) => [goal, term.ground ? term : rename(term)])) {
           unifiers(() => unify(a, b), () => frames.push({ env: Array.from(frame.env, (term) => term && resolve(term)), left }));
         }
@@ -99,10 +105,10 @@ class Completeness {
     };
     start(expand);
     while (waiting.length) {
-      const { goal, keys } = waiting.pop();
-      if (goal.ground && keys.has(keyOf(goal))) continue;           // it has the only answer there can be
+      const { goal, keys, answers } = waiting.pop();
+      if (goal.ground && answers.some(({ term }) => term.same === goal.same)) continue;           // it has the only answer there can be
       const each = (term) => { if (!keys.has(keyOf(term))) throw new Error('the proof does not check: a table has not all answers'); };
-      for (const { term } of this.knowledge.factsFor(goal)) unifiers(() => unify(goal, term.ground ? term : rename(term)), () => each(resolve(goal)));
+      for (const { term } of this.knowledge.factsFor(goal)) unifiers(() => unify(goal, term.ground ? term : rename(term)), () => each(term.ground ? term : resolve(goal)));
       for (const rule of this.knowledge.rulesFor(goal)) forGoal(rule, goal, (env) => expand(rule, env, each));
     }
     for (const [key, table] of seen) this.tables.set(key, table);
@@ -127,7 +133,7 @@ export function check(nodes, knowledge) {
     if (node.builtin) {
       const p = node.term.items[1], relation = BUILTINS.get(p);
       if (SEARCHES.has(p)) {
-        const [s, , o] = node.goal?.items.map(deref) ?? fail('it is not known what a search asked', node);
+        const [s, , o] = (node.goal && viewed(node.goal, knowledge.lists).items.map(deref)) ?? fail('it is not known what a search asked', node);
         const pairs = relation(s, o, (formula, template) => {
           const found = all.found(formula, template, next);
           for (const item of found) if (!item.rule || !instance(item.term, list([formula, template]))) fail('a search has an answer to another question', node);
@@ -137,8 +143,8 @@ export function check(nodes, knowledge) {
         for (const [a, b] of pairs ?? []) unifiers(() => unify(a, b), () => { holds ||= keyOf(resolve(node.goal)) === keyOf(node.term); });
         if (!holds || node.goal.items[1] !== p) fail('the searches give something else', node);
       } else {
-        const [s, , o] = node.term.items.map(freeze);
-        if (!relation?.(s, o)?.some(([x, y]) => instance(triple(s, p, o), triple(x, p, y)))) fail('a built-in relation does not hold', node);
+        const seen = viewed(node.term, knowledge.lists), [s, , o] = seen.items.map(deref);
+        if (!relation?.(s, o)?.some(([x, y]) => instance(seen, triple(x, p, y)))) fail('a built-in relation does not hold', node);
       }
     } else if (node.rule === undefined) {
       const given = node.from ? triplesOf(node.from.term).some((item) => keyOf(straight(item)) === keyOf(node.term)) : knowledge.known.has(node.term);

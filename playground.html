@@ -12,7 +12,7 @@
 <nav aria-label="Project"><a href="./">eyeknow</a><a href="playground" aria-current="page">Playground</a><a href="paper">Paper</a><a href="https://github.com/eyereasoner/eyeknow">Repository ↗</a></nav>
 <header><img src="assets/eye.png" width="56" height="56" alt=""><h1>eyeknow playground <small id="version"></small></h1></header>
 <main>
-<p>Ask for the answers, or for their proof. Then change something in the proof, and check it. Everything stays in your browser.</p>
+<p>Ask for the answers, or for their proof. Then change something in the proof, and check it. Everything stays in your browser, unless a rule reads another document.</p>
 <div class="pick"><label for="example">Example</label><select id="example"></select></div>
 <div class="bar">
   <div class="actions">
@@ -93,7 +93,7 @@ function run(action, asked = false) {
 function finish() { worker?.terminate(); worker = null; busy(false); }
 
 // Whether there is a new result to look at.
-function done(action, { error, text, stats, answers, contradiction, steps, searches, trusted }) {
+function done(action, { error, text, stats, answers, contradiction, unknown = [], steps, searches, trusted }) {
   if (error) { say(`${error[0].toUpperCase()}${error.slice(1)}.`, 'bad'); if (action !== 'check') forget(); return; }
   if (contradiction) { forget(); say(`The facts contradict a rule that concludes false: ${contradiction}`, 'bad'); return; }
   if (action === 'check') {
@@ -104,7 +104,7 @@ function done(action, { error, text, stats, answers, contradiction, steps, searc
   hasProof = action === 'proof';
   at('check').disabled = !hasProof;
   const rest = show(text);
-  say(`${count(answers.length, 'answer')} in ${stats.search + stats.check} ms, with a checked proof of ${count(stats.steps, 'step')}.${rest}`, 'good');
+  say(`${count(answers.length, 'answer')} in ${stats.search + stats.check} ms, with a checked proof of ${count(stats.steps, 'step')}.${rest}${unknown.map((note) => `\nNote: ${note}.`).join('')}`, unknown.length ? '' : 'good');
   return true;
 }
 function forget() { hasProof = false; show(''); at('check').disabled = true; }

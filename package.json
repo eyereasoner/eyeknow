@@ -28,7 +28,8 @@
     "PAPER.md"
   ],
   "scripts": {
-    "test": "node --test test/test.js test/playground.js"
+    "test": "node --test test/test.js test/playground.js",
+    "sync": "node tools/sync.js"
   },
   "engines": {
     "node": ">=20"

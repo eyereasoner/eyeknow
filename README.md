@@ -1,5 +1,11 @@
 # eyeknow
 
+> [!NOTE]
+> New development is happening in
+> [eyemind](https://github.com/eyereasoner/eyemind).
+> `eyemind file.n3` compiles and runs an N3 document, and
+> `eyemind --program file.n3` prints the compiled program.
+
 A small [Notation3](https://w3c.github.io/N3/spec/) reasoner. You give it facts and rules and ask
 a question; it answers, and checks the proof of every answer before it shows it.
 [The paper](PAPER.md) tells why it exists and how it works. Try it in the

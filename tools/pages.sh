@@ -14,8 +14,8 @@ page() { # markdown file, page, the link to it
   local title; title="$(sed -n '1s/^# //p' "$1")"
   {
     sed "s|TITLE|$title|g; s|<a href=\"$3\"|& aria-current=\"page\"|" tools/page.html
-    # Links to other files go to the repository.
-    sed 1d "$1" | sed -E "s#\]\(PAPER\.md\)#](paper)#g; s#https://eyereasoner.github.io/eyeknow/playground#playground#g; s#\]\((examples|src|tools)/#](${repository}/blob/main/\1/#g" |
+    # Links to other files go to the repository, and a note gets a plain title.
+    sed 1d "$1" | sed -E "s#^> \[!NOTE\]#> **Note:**#; s#\]\(PAPER\.md\)#](paper)#g; s#https://eyereasoner.github.io/eyeknow/playground#playground#g; s#\]\((examples|src|tools)/#](${repository}/blob/main/\1/#g" |
       gh api markdown -F text=@- -f mode=markdown
     echo '</article></body></html>'
   } > "$out/$2"

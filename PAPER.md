@@ -291,22 +291,26 @@ milliseconds, as the median of three runs on one laptop.
 
 | Example | EYE | eyemind | eyeknow |
 | --- | ---: | ---: | ---: |
-| Socrates | 67 | 139 | 66 |
-| Access policy | 77 | 154 | 69 |
-| Birds that fly, by default | 73 | 149 | 74 |
-| Shortest path | 85 | 228 | 106 |
-| Five houses puzzle | 83 | 312 | 158 |
-| Fibonacci | 103 | 6582 | 418 |
-| Path in both directions | 71 | stops | 62 |
+| Socrates | 71 | 97 | 67 |
+| Access policy | 73 | 110 | 75 |
+| Birds that fly, by default | 70 | 109 | 79 |
+| Shortest path | 74 | 163 | 116 |
+| Five houses puzzle | 85 | 247 | 169 |
+| Fibonacci | 96 | 704 | 448 |
+| Path in both directions | 72 | 112 | 73 |
 
 Most of these times are spent on starting the program, so small differences mean little. EYE is
 clearly faster on the puzzle and on Fibonacci. In the path example, a rule refers to
-itself first thing; eyemind reaches its depth limit there, and tabling handles it
-without special care.
+itself first thing. All three reasoners remember earlier answers there, which is
+called tabling, so that the search ends.
+
+The comparison was useful for eyemind too. In an earlier version of this table
+it needed more than six seconds for Fibonacci, and stopped without an answer on the
+path example. Looking into why led to improvements in eyemind itself.
 
 One larger test climbs a chain of ten thousand steps through a hierarchy of
-classes. eyeknow took 691 milliseconds, eyemind 1138 and EYE 1780. When EYE
-reads the data with its separate reader for Turtle, it needs only 376, and is
+classes. eyeknow took 740 milliseconds, eyemind 1144 and EYE 1782. When EYE
+reads the data with its separate reader for Turtle, it needs only 369, and is
 the fastest of the three.
 
 In all, 82 of EYE's cases could be compared automatically, some of the ten
